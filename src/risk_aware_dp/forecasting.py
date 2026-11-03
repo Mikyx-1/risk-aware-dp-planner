@@ -55,6 +55,68 @@ class ForecastBatch:
     def coordinates(self) -> np.ndarray:
         return np.stack((self.cells % self.width, self.cells // self.width), axis=-1)
 
+    def event_counts(self):
+        """Build vertex/head-on histograms without expanding encoded cells to xy."""
+        return _forecast_counts_encoded(self.cells, (self.height, self.width))
+
+
+def _forecast_counts_encoded(cells, shape):
+    """Count stable-ID events from arrays shaped (scenario, time, human)."""
+    from .planning import ForecastCounts
+
+    before = time.perf_counter()
+    try:
+        height, width = shape
+    except (TypeError, ValueError) as exc:
+        raise ValueError('shape must be (height, width)') from exc
+    height = _integer(height, 'height', minimum=1)
+    width = _integer(width, 'width', minimum=1)
+    n_cells = height * width
+    if n_cells >= np.iinfo(np.int32).max:
+        raise ValueError('Grid exceeds the native cell-index range')
+    encoded = np.asarray(cells)
+    if encoded.ndim != 3 or not all(encoded.shape):
+        raise ValueError('Expected nonempty scenario, time, human encoded cells')
+    if (not np.issubdtype(encoded.dtype, np.integer)
+            or np.any(encoded < 0) or np.any(encoded >= n_cells)):
+        raise ValueError('Encoded cells must be in-bounds integers')
+    encoded = encoded.astype(np.int32, copy=False)
+    scenarios, times, _ = encoded.shape
+    timed = np.arange(times, dtype=np.int64)[None, :, None]
+    vertex = np.bincount((timed * n_cells + encoded).ravel(),
+                         minlength=times * n_cells).reshape(times, n_cells)
+    previous, after = encoded[:, :-1, :], encoded[:, 1:, :]
+    dx = previous % width - after % width
+    dy = previous // width - after // width
+    cardinal = np.abs(dx) + np.abs(dy) == 1
+    action = np.select((dy == -1, dy == 1, dx == -1, dx == 1),
+                       (0, 1, 2, 3), default=0)
+    index = (timed[:, 1:, :] * n_cells + after) * 4 + action
+    reverse_edge = np.bincount(index[cardinal], minlength=times * n_cells * 4)
+    reverse_edge = reverse_edge.reshape(times, n_cells, 4)
+    return ForecastCounts(vertex, reverse_edge, scenarios, width, height,
+                          time.perf_counter() - before)
+
+
+def _mt_state(rng):
+    """Read standard Python MT19937 state without consuming random values."""
+    try:
+        saved = rng.getstate()
+    except (AttributeError, NotImplementedError) as exc:
+        raise ValueError('rng must expose Python MT19937 state') from exc
+    if (not isinstance(saved, tuple) or len(saved) != 3 or saved[0] != 3
+            or not isinstance(saved[1], tuple) or len(saved[1]) != 625):
+        raise ValueError('rng must expose Python MT19937 state version 3')
+    try:
+        words = tuple(operator.index(value) for value in saved[1])
+    except TypeError as exc:
+        raise ValueError('MT19937 state entries must be integers') from exc
+    if any(value < 0 or value > 0xffffffff for value in words[:624]):
+        raise ValueError('MT19937 words must be unsigned 32-bit integers')
+    if not 0 <= words[624] <= 624:
+        raise ValueError('MT19937 state index is outside its supported range')
+    return saved, np.asarray(words, dtype=np.uint32)
+
 class _GridHumanModel:
 
     def __init__(self, size: tuple[int, int], obstacles: Iterable[tuple[int, int]], human_starts: Iterable[tuple[int, int]], human_goals: Iterable[tuple[int, int]], factor: float=0.1):
@@ -110,10 +172,11 @@ def load_kernel():
             output.replace(destination)
     _BUILD_SECONDS = time.perf_counter() - before
     library = ctypes.CDLL(str(destination))
-    function = library.simulate_literal
+    function = library.simulate_mt
     i32 = np.ctypeslib.ndpointer(dtype=np.int32, flags='C_CONTIGUOUS')
+    u32 = np.ctypeslib.ndpointer(dtype=np.uint32, flags='C_CONTIGUOUS')
     f64 = np.ctypeslib.ndpointer(dtype=np.float64, flags='C_CONTIGUOUS')
-    function.argtypes = [ctypes.c_int] * 5 + [i32, i32, f64, i32, i32, i32, i32, f64, ctypes.c_int64, i32, i32, i32, ctypes.POINTER(ctypes.c_int64)]
+    function.argtypes = [ctypes.c_int] * 5 + [i32, i32, f64, i32, i32, i32, i32, u32, ctypes.c_int64, i32, i32, i32, ctypes.POINTER(ctypes.c_int64)]
     function.restype = ctypes.c_int
     function._library = library
     _FUNCTION = function
@@ -153,10 +216,10 @@ class HumanForecaster(_GridHumanModel):
     def simulate(self, scenarios=2000, steps=80, *, rng=random, initial_back_points=None, initial_order=None, human_ids=None):
         """Generate sequential joint forecasts with reproducible carryover.
 
-        `rng` can be Python's global random module or a random.Random object.
-        Its state afterward reflects only consumed stochastic choices;
-        preprocessing generates a maximum-size uniform tape and then
-        rewinds/advances to the actual consumed prefix. NumPy RNG is untouched.
+        `rng` uses Python's standard MT19937 random() stream, supplied by the
+        global random module or random.Random. The native kernel generates
+        choices on demand and hands the exact consumed state back to `rng`.
+        The cached Gaussian value and NumPy RNG are untouched.
         """
         scenarios = _integer(scenarios, 'scenarios', minimum=1)
         steps = _integer(steps, 'steps')
@@ -183,6 +246,7 @@ class HumanForecaster(_GridHumanModel):
             human_ids = tuple(_integer(v, 'human ID') for v in human_ids)
             if len(human_ids) != self.humans or len(set(human_ids)) != self.humans:
                 raise ValueError('Human IDs must uniquely identify each human')
+        saved, mt_state = _mt_state(rng)
         function, _ = load_kernel()
         back = np.ascontiguousarray(back)
         order = np.ascontiguousarray(order)
@@ -190,23 +254,14 @@ class HumanForecaster(_GridHumanModel):
         cells = np.empty((scenarios, steps + 1, self.humans), dtype=np.int32)
         orders = np.empty_like(cells)
         back_after = np.empty((scenarios, self.humans), dtype=np.int32)
-        uniform_count = scenarios * steps * self.humans
-        saved = rng.getstate()
-        draw = rng.random
-        before = time.perf_counter()
-        uniforms = np.fromiter((draw() for _ in range(uniform_count)), dtype=np.float64, count=uniform_count)
-        uniform_seconds = time.perf_counter() - before
+        max_draws = scenarios * steps * self.humans
         consumed = ctypes.c_int64(0)
         before = time.perf_counter()
-        status = function(scenarios, steps, self.humans, self.grid_size, self.width, self.starts, self.goals, factors, self.neighbors, np.ascontiguousarray(self.degree, dtype=np.int32), back, order, uniforms, uniform_count, cells, orders, back_after, ctypes.byref(consumed))
+        status = function(scenarios, steps, self.humans, self.grid_size, self.width, self.starts, self.goals, factors, self.neighbors, np.ascontiguousarray(self.degree, dtype=np.int32), back, order, mt_state, max_draws, cells, orders, back_after, ctypes.byref(consumed))
         kernel_seconds = time.perf_counter() - before
         if status:
-            rng.setstate(saved)
             raise RuntimeError(f'Native human forecast failed, status {status}')
         before = time.perf_counter()
-        if consumed.value != uniform_count:
-            rng.setstate(saved)
-            for _ in range(consumed.value):
-                draw()
+        rng.setstate((saved[0], tuple(map(int, mt_state)), saved[2]))
         restore_seconds = time.perf_counter() - before
-        return HumanForecast(cells, orders, back_after, self.width, self.height, self.goals.copy(), tuple(range(self.humans)) if human_ids is None else tuple(human_ids), consumed.value, kernel_seconds, uniform_seconds, restore_seconds)
+        return HumanForecast(cells, orders, back_after, self.width, self.height, self.goals.copy(), tuple(range(self.humans)) if human_ids is None else tuple(human_ids), consumed.value, kernel_seconds, 0.0, restore_seconds)
