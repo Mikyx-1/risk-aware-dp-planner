@@ -66,6 +66,10 @@ event histograms. `HumanForecaster` exposes the standalone native simulator.
 3. Search `(cell, time)` states using dynamic programming and integer event
    counts. Goal arrival is terminal; time-zero collisions are excluded.
 
+The kernel generates Python-compatible MT19937 random values on demand and
+returns the exact consumed RNG state. Event histograms are built directly
+from encoded grid cells, avoiding an intermediate coordinate-array expansion.
+
 The default robot action set is up, down, left and right. Waiting is optional.
 Routes are fixed before execution. The objective is expected collision-event
 count; whole-route collision probability is a separate quantity.
