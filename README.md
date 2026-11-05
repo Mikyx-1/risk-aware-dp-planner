@@ -66,6 +66,10 @@ event histograms. `HumanForecaster` exposes the standalone native simulator.
 3. Search `(cell, time)` states using dynamic programming and integer event
    counts. Goal arrival is terminal; time-zero collisions are excluded.
 
+The kernel generates Python-compatible MT19937 random values on demand and
+returns the exact consumed RNG state. Event histograms are built directly
+from encoded grid cells, avoiding an intermediate coordinate-array expansion.
+
 The default robot action set is up, down, left and right. Waiting is optional.
 Routes are fixed before execution. The objective is expected collision-event
 count; whole-route collision probability is a separate quantity.
@@ -88,3 +92,25 @@ python -m unittest discover -s tests -v
 
 The tests check exhaustive small-grid optimality, vertex and edge events,
 terminal goals, deadlines, forecast reproducibility and the integrated API.
+
+## Compare a new algorithm with the paper
+
+From a repository checkout, run the current DP or supply a planner function:
+
+```sh
+python compare.py --smoke
+python compare.py --algorithm my_algorithm.py:plan --rounds 100
+```
+
+The workflow compares A*, MDP, RRT and MPRL across K=2,4,6,8,10 and writes
+paired CSV/Markdown reports. Pinned author sources are fetched into the ignored
+`.comparison_sources/` cache; baseline code, maps and results are not included
+in this repository. Reusable quality caches avoid repeating expensive baseline
+training. Use `--no-cache --workers 1` for fresh sequential timing measurements.
+
+See [the workflow guide](COMPARISON_WORKFLOW.md) and
+[planner interface example](comparison_workflow/example_algorithm.py).
+
+```sh
+python -m unittest discover -s comparison_workflow/tests -v
+```

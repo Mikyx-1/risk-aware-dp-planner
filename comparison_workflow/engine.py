@@ -1,0 +1,366 @@
+"""Run source-backed Table 5 methods on one shared, held-out execution future."""
+from concurrent.futures import ProcessPoolExecutor, as_completed
+import copy
+from dataclasses import asdict
+import hashlib
+import inspect
+import json
+import multiprocessing
+from pathlib import Path
+import random
+import sys
+import time
+import traceback
+import numpy as np
+
+from .core import Problem, call_planner, derived_seed, load_planner, normalize_result, validate_path
+from .paper_baselines import baseline_availability, run_baseline
+
+ROOT = Path(__file__).resolve().parents[1]
+METHODS = ('mprl', 'astar', 'mdp', 'rrt', 'candidate')
+MPRL_PINS = {
+    'main.py': '602f360b52899cab1635bd8687638e9bdecc12d6bf844637c16c942551a1a07f',
+    'environment.py': '00af929e900f6a82d41bd0cb1363eef93dab513559cd42f8b110c93e5394d038',
+    'mluti_paths.py': 'e503b5062e0a6dcfaf351fee8790a304b2f61ae06875db75f88e46ebb283b46d',
+    'method/mprl.py': '8bf08c843b21887708c7d7c0929a078826688ccbf3100cec7ae656d77bb5b838',
+}
+
+
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def dependencies():
+    from . import reference as base
+    from ._support.execution_tapes import capture_tape, score_path
+    return base, capture_tape, score_path
+
+
+def coverage(source_dir=None):
+    from .sources import source_record
+    result = baseline_availability(source_dir)
+    try:
+        base, _, _ = dependencies()
+        files = [source_record(role, source_dir=source_dir)
+                 for role in (*base.MPRL_ROLES, 'warehouse_map')]
+        result['mprl'] = {'available': True, 'status': 'source_equivalent_accelerated_release', 'files': files}
+    except (OSError, ValueError, ImportError) as error:
+        result['mprl'] = {'available': False, 'status': 'missing_or_unverified_source', 'reason': str(error)}
+    return result
+
+
+def make_problem(k, config):
+    if config.get('smoke'):
+        return Problem((3, 4), frozenset(), (0, 0), (3, 0),
+            ((3, 2), (0, 2))[:k], ((0, 2), (3, 2))[:k],
+            horizon=8, scenarios=config['scenarios'], episodes=config['episodes'])
+    from .reference import read_map
+    start, goal, starts, goals, shape, obstacles = read_map(config.get('baseline_source_dir'))
+    return Problem(tuple(shape), frozenset(obstacles), tuple(start), tuple(goal),
+        tuple(map(tuple, starts[:k])), tuple(map(tuple, goals[:k])),
+        config['horizon'], config['scenarios'], config['episodes'])
+
+
+def _same_numpy(a, b):
+    return a[0] == b[0] and np.array_equal(a[1], b[1]) and a[2:] == b[2:]
+
+
+def _trial_cache(problem, seed, config, base):
+    from .cache import TrialCache
+    if not config.get('baseline_cache'):
+        return None
+    identity = {'author_sources': coverage(config.get('baseline_source_dir')),
+        'source_helpers': base.implementation_hashes(config.get('baseline_source_dir')),
+        'harness': {name: digest(Path(__file__).parent/name) for name in
+                    ('engine.py', 'core.py', 'paper_baselines.py')},
+        'python': sys.version, 'numpy': np.__version__}
+    parameters = {**problem.baseline_config(), 'candidates': config['candidates']}
+    return TrialCache(config['baseline_cache'], parameters, seed, identity)
+
+
+def _record(problem, k, seed, selected, tape, output, forecast_hash, *, cache_hit=False, source_exact=True):
+    _, _, score_path = dependencies()
+    results, paths = {}, {}
+    for method in METHODS:
+        value = dict(selected[method])
+        path = validate_path(value.pop('path'), problem, allow_incomplete=True)
+        if len(path)-1 > problem.horizon:
+            raise ValueError('Execution path exceeds the common tape horizon')
+        scored = score_path(path, tape, problem.goal)
+        results[method] = {**value, 'path_steps': len(path)-1,
+            'source': scored['source'], 'physical': scored['corrected_unique_human_steps']}
+        paths[method] = path
+    cache = Path(output)/'tapes'/f'K{k}_seed{seed}.npz'
+    np.savez_compressed(cache, positions_by_id=tape.positions_by_id,
+        order=tape.order, human_ids=np.asarray(tape.human_ids, np.int32))
+    return {'humans': k, 'seed': seed, 'paths': paths, 'results': results,
+        'forecast_sha256': forecast_hash,
+        'actual_forecast_shape': [problem.scenarios, k, problem.horizon+1, 2],
+        'all_paths_selected_before_execution': True, 'source_evaluator_exact': source_exact,
+        'cache_hit': cache_hit, 'tape': str(cache.relative_to(output)), 'tape_sha256': digest(cache)}
+
+
+class PlanningClock:
+    def __init__(self):
+        self.calls = []
+
+    def time(self):
+        value = time.time()
+        self.calls.append((value, time.process_time()))
+        return value
+
+
+def run_trial(k, seed, config, output):
+    """All planner calls finish before capture_tape is allowed to run."""
+    base, capture_tape, score_path = dependencies()
+    from .reference import load_definitions
+    from ._support.forecast_literal import load_kernel
+    from ._support.q_learning_literal import load_q_kernel
+    prepared = time.perf_counter()
+    problem = make_problem(k, config)
+    planner = load_planner(config['algorithm'])
+    trial_cache = _trial_cache(problem, seed, config, base)
+    if trial_cache is not None and trial_cache.exists():
+        forecasts, selected, metadata = trial_cache.load_inputs()
+        cache_preparation = time.perf_counter()-prepared
+        uses_forecasts = bool(getattr(planner, 'uses_forecasts', True))
+        candidate = call_planner(planner, problem, forecasts if uses_forecasts else None,
+            derived_seed(seed, 'candidate-private-planning'))
+        wall = metadata['shared_forecast_wall_seconds'] if uses_forecasts else 0.
+        cpu = metadata['shared_forecast_cpu_seconds'] if uses_forecasts else 0.
+        candidate.update(shared_forecast_wall_seconds=wall,
+            uses_shared_forecasts=uses_forecasts,
+            planning_wall_seconds=candidate['selection_wall_seconds']+wall,
+            planning_cpu_seconds=candidate['selection_cpu_seconds']+cpu)
+        selected['candidate'] = candidate
+        # The new candidate is fixed BEFORE any cached execution tape is read.
+        tape = trial_cache.load_tape(after_selection=True)
+        row = _record(problem, k, seed, selected, tape, output,
+            metadata['forecast_content_sha256'], cache_hit=True,
+            source_exact=metadata['source_evaluator_exact'])
+        row['baseline_cache_key'] = trial_cache.key
+        row['preparation_seconds_excluded_from_planning'] = cache_preparation
+        return row
+    base.initialize('workflow', source_dir=config.get('baseline_source_dir'))
+    load_kernel()
+    load_q_kernel()
+    base.MAP = (problem.start, problem.goal, list(problem.human_starts),
+        list(problem.human_goals), problem.shape, set(problem.obstacles))
+    base.CONFIG = (problem.start, problem.goal, set(problem.obstacles), problem.shape,
+        k, problem.scenarios, problem.horizon, .7, .9, .7, problem.episodes,
+        list(problem.human_starts), list(problem.human_goals), .2)
+    generator_init = base.SOURCE['MultiPathGenerator'].__init__
+    def configured_generator(self, *args, **kwargs):
+        kwargs['N'] = config['candidates']
+        return generator_init(self, *args, **kwargs)
+    base.SOURCE['MultiPathGenerator'].__init__ = configured_generator
+    clock = PlanningClock()
+    base.SOURCE['time'] = clock
+    literal_evaluate = load_definitions(config.get('baseline_source_dir'))['Evaluation_collision_with_human']
+    base.CONTEXT = {'seed': seed, 'phases': {}}
+    context = {}
+    simulate = base.SOURCE['MultiHumanSimulator'].simulate
+
+    def forecast_with_cpu(simulator, *args, **kwargs):
+        cpu = time.process_time()
+        value = simulate(simulator, *args, **kwargs)
+        context['forecast_cpu'] = time.process_time()-cpu
+        return value
+
+    base.SOURCE['MultiHumanSimulator'].simulate = forecast_with_cpu
+
+    def compare(original_path, simulator, goal):
+        execution_py, execution_np = random.getstate(), np.random.get_state()
+        before, cpu = time.perf_counter(), time.process_time()
+        forecasts = base.ACCEL.latest_forecast.batch.coordinates().transpose(0, 2, 1, 3)
+        conversion_wall, conversion_cpu = time.perf_counter()-before, time.process_time()-cpu
+        if forecasts.shape != (problem.scenarios, k, problem.horizon+1, 2):
+            raise AssertionError('Human-count or forecast-horizon mismatch')
+        forecast_hash = hashlib.sha256(forecasts.tobytes()).hexdigest()
+        uses_forecasts = bool(getattr(planner, 'uses_forecasts', True))
+        candidate = call_planner(planner, problem, forecasts if uses_forecasts else None,
+            derived_seed(seed, 'candidate-private-planning'))
+        forecast_wall = base.CONTEXT['phases']['forecasting_with_state_propagation']
+        allocated_wall = forecast_wall+conversion_wall if uses_forecasts else 0.
+        allocated_cpu = context['forecast_cpu']+conversion_cpu if uses_forecasts else 0.
+        candidate.update(shared_forecast_wall_seconds=allocated_wall,
+            uses_shared_forecasts=uses_forecasts,
+            planning_wall_seconds=candidate['selection_wall_seconds']+allocated_wall,
+            planning_cpu_seconds=candidate['selection_cpu_seconds']+allocated_cpu)
+        mprl = normalize_result(original_path, problem)
+        if len(clock.calls) != 2:
+            raise AssertionError('MPRL planning timer boundaries changed')
+        mprl.update(planning_wall_seconds=clock.calls[1][0]-clock.calls[0][0],
+            planning_cpu_seconds=clock.calls[1][1]-clock.calls[0][1])
+        selected = {'mprl': mprl, 'candidate': candidate}
+        for method in ('astar', 'mdp', 'rrt'):
+            parameters = problem.baseline_config()
+            if config.get('baseline_source_dir'):
+                parameters['baseline_source_dir'] = config['baseline_source_dir']
+            result = run_baseline(method, parameters, seed=derived_seed(seed, method+'-private-planning'))
+            raw = None if result['status'] == 'no_path' else result['path']
+            selected[method] = {**normalize_result(raw, problem),
+                'planning_wall_seconds': result['wall_seconds'],
+                'planning_cpu_seconds': result['cpu_seconds'], 'provenance': result['provenance']}
+        if random.getstate() != execution_py or not _same_numpy(np.random.get_state(), execution_np):
+            raise AssertionError('A planner changed the common execution RNG state')
+        if hashlib.sha256(forecasts.tobytes()).hexdigest() != forecast_hash:
+            raise AssertionError('A planner changed common forecast data')
+        # No execution future exists until every method has fixed its route.
+        tape = capture_tape(simulator, problem.horizon)
+        after_py, after_np = random.getstate(), np.random.get_state()
+        random.setstate(execution_py)
+        np.random.set_state(execution_np)
+        actual = literal_evaluate(original_path, copy.deepcopy(simulator), goal)
+        expected = score_path(original_path, tape, goal)['source_values']
+        if actual != expected:
+            raise AssertionError('Original source scoring differs from common-tape replay')
+        random.setstate(after_py)
+        np.random.set_state(after_np)
+        context['row'] = _record(problem, k, seed, selected, tape, output, forecast_hash)
+        context['forecasts'] = forecasts
+        context['shared_wall'] = forecast_wall+conversion_wall
+        context['shared_cpu'] = context['forecast_cpu']+conversion_cpu
+        return expected
+
+    base.SOURCE['Evaluation_collision_with_human'] = compare
+    preparation_seconds = time.perf_counter()-prepared
+    base.SOURCE['evaluation_mprl']((seed-123, base.CONFIG))
+    if 'row' not in context:
+        raise RuntimeError('Released MPRL did not produce a comparison trial')
+    context['row']['preparation_seconds_excluded_from_planning'] = preparation_seconds
+    if trial_cache is not None:
+        trial_cache.save(context['forecasts'], context['row'], output,
+            context['shared_wall'], context['shared_cpu'])
+        context['row']['baseline_cache_key'] = trial_cache.key
+    return context['row']
+
+
+def _job(payload):
+    k, seed, config, output = payload
+    try:
+        return run_trial(k, seed, config, output)
+    except Exception:
+        return {'humans': k, 'seed': seed, 'error': traceback.format_exc()}
+
+
+def _json_default(value):
+    if isinstance(value, (set, frozenset)):
+        return sorted(value)
+    if isinstance(value, Path):
+        return str(value)
+    raise TypeError(type(value).__name__)
+
+
+def _write(path, value):
+    path.write_text(json.dumps(value, indent=2, default=_json_default)+'\n')
+
+
+def run_study(config, output, *, trial_runner=None, availability=None):
+    """Freeze a study; a real implementation error leaves an incomplete manifest."""
+    from .reporting import write_reports
+    config = dict(config)
+    config.setdefault('algorithm', 'dp')
+    config.setdefault('workers', 1)
+    config.setdefault('rounds', 100)
+    config.setdefault('humans', [2, 4, 6, 8, 10])
+    config.setdefault('scenarios', 2000)
+    config.setdefault('episodes', 4000)
+    config.setdefault('candidates', 2000)
+    config.setdefault('horizon', 80)
+    config.setdefault('seed', 20261105)
+    if any(type(config[n]) is not int or config[n] < 1 for n in
+           ('workers', 'rounds', 'scenarios', 'episodes', 'candidates', 'horizon')):
+        raise ValueError('Study counts and budgets must be positive integers')
+    ks = config['humans']
+    if not ks or len(ks) != len(set(ks)) or any(type(k) is not int or k not in (2, 4, 6, 8, 10) for k in ks):
+        raise ValueError('Use distinct Table 5 human counts from 2,4,6,8,10')
+    if type(config['seed']) is not int or config['seed'] < 0 or config['seed']+len(ks)*config['rounds'] > 2**32:
+        raise ValueError('Seed range must fit the source NumPy uint32 interface')
+    if config.get('smoke') and ks != [2]:
+        raise ValueError('Synthetic smoke mode uses K=2 only')
+    if trial_runner is not None and config['workers'] != 1:
+        raise ValueError('An injected test runner requires one worker')
+    available = coverage(config.get('baseline_source_dir')) if availability is None else availability
+    missing = [method for method in METHODS[:-1] if not available.get(method, {}).get('available')]
+    if missing:
+        raise ValueError('Cannot compare all Table 5 methods; missing/unverified: '+', '.join(missing))
+    planner = load_planner(config['algorithm'])
+    output = Path(output).resolve()
+    if output.exists():
+        raise FileExistsError(f'Refusing to overwrite a study: {output}')
+    output.mkdir(parents=True)
+    (output/'tapes').mkdir()
+    sources = {str(path): digest(path) for path in Path(__file__).parent.glob('*.py')}
+    filename = inspect.getsourcefile(planner)
+    if filename:
+        sources[str(Path(filename).resolve())] = digest(filename)
+    for asset in getattr(planner, 'comparison_files', ()):
+        path = Path(asset).expanduser().resolve()
+        sources[str(path)] = digest(path)
+    if trial_runner is None:
+        base, _, _ = dependencies()
+        sources.update(base.implementation_hashes(config.get('baseline_source_dir')))
+    manifest = {'status': 'running', 'coverage_complete': True, 'coverage': available,
+        'methods': list(METHODS), 'config': config, 'source_sha256': sources,
+        'protocol': 'All Table 5 methods plus candidate; common source-carryover human future generated only after all routes are selected',
+        'timing_scope': 'Warm implementation-specific planning. Candidate cost allocates common forecast time plus its selection; parallel times diagnostic. Preparation/compilation/import and tape scoring excluded.',
+        'source_fidelity': 'Recovered author snapshots; A* and RRT lack human-risk penalties described in manuscript. No exact published Table 5 numeric reproduction claim.',
+        'seed_policy': 'Disjoint per-K uint32 trial ranges; baseline and candidate private planning seeds are derived separately and never supplied as execution state.',
+        'started_unix': time.time()}
+    _write(output/'manifest.json', manifest)
+    jobs = [(k, config['seed']+i*config['rounds']+j, config, output)
+            for i, k in enumerate(ks) for j in range(config['rounds'])]
+    expected_ids = {(k, seed) for k, seed, _, _ in jobs}
+    observed_ids = set()
+    rows, pool = [], None
+    try:
+        if config['workers'] == 1:
+            iterator = (trial_runner(k, seed, config, output) if trial_runner is not None else _job((k, seed, config, output))
+                        for k, seed, _, _ in jobs)
+        else:
+            pool = multiprocessing.get_context('spawn').Pool(config['workers'])
+            iterator = pool.imap_unordered(_job, jobs)
+        with (output/'trials.jsonl').open('x') as stream:
+            for row in iterator:
+                rows.append(row)
+                stream.write(json.dumps(row)+'\n')
+                stream.flush()
+                if 'error' in row:
+                    raise RuntimeError(f"Comparison failed at K={row.get('humans')}, seed={row.get('seed')}:\n{row['error']}")
+                identity = (row.get('humans'), row.get('seed'))
+                if identity not in expected_ids or identity in observed_ids:
+                    raise ValueError('Worker returned an unexpected or duplicated human-count/seed pair')
+                observed_ids.add(identity)
+                if len(rows) % 10 == 0 or len(rows) == len(jobs):
+                    print(json.dumps({'completed': len(rows), 'requested': len(jobs),
+                        'output': str(output)}), flush=True)
+        if pool is not None:
+            pool.close()
+            pool.join()
+            pool = None
+        if observed_ids != expected_ids:
+            raise RuntimeError('Study is missing planned human-count/seed pairs')
+        if any(digest(path) != expected for path, expected in sources.items()):
+            raise RuntimeError('Planner or baseline source changed during the study')
+        manifest['status'] = 'complete'
+        manifest['finished_unix'] = time.time()
+        manifest['trials_sha256'] = digest(output/'trials.jsonl')
+        summary = write_reports(output, rows, manifest)
+        if not summary['complete']:
+            raise RuntimeError('Comparison report detected incomplete coverage or invalid results')
+        _write(output/'manifest.json', manifest)
+        return summary
+    except BaseException as error:
+        if pool is not None:
+            pool.terminate()
+            pool.join()
+        manifest.update(status='failed', run_error=f'{type(error).__name__}: {error}', finished_unix=time.time())
+        _write(output/'manifest.json', manifest)
+        try:
+            write_reports(output, rows, manifest)
+        except Exception as report_error:
+            _write(output/'summary.json', {'complete': False,
+                'issues': [manifest['run_error'], f'Report error: {report_error}']})
+            (output/'report.md').write_text('# Incomplete comparison\n\n'+manifest['run_error']+'\n')
+        raise
