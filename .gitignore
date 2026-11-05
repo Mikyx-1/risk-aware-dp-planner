@@ -31,3 +31,7 @@ htmlcov/
 /papers/
 /results/
 /caches/
+/.comparison_sources/
+/comparison_cache/
+/comparison_runs/
+/research_candidates/

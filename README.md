@@ -92,3 +92,25 @@ python -m unittest discover -s tests -v
 
 The tests check exhaustive small-grid optimality, vertex and edge events,
 terminal goals, deadlines, forecast reproducibility and the integrated API.
+
+## Compare a new algorithm with the paper
+
+From a repository checkout, run the current DP or supply a planner function:
+
+```sh
+python compare.py --smoke
+python compare.py --algorithm my_algorithm.py:plan --rounds 100
+```
+
+The workflow compares A*, MDP, RRT and MPRL across K=2,4,6,8,10 and writes
+paired CSV/Markdown reports. Pinned author sources are fetched into the ignored
+`.comparison_sources/` cache; baseline code, maps and results are not included
+in this repository. Reusable quality caches avoid repeating expensive baseline
+training. Use `--no-cache --workers 1` for fresh sequential timing measurements.
+
+See [the workflow guide](COMPARISON_WORKFLOW.md) and
+[planner interface example](comparison_workflow/example_algorithm.py).
+
+```sh
+python -m unittest discover -s comparison_workflow/tests -v
+```
