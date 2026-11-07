@@ -70,10 +70,11 @@ class CsvOutputTests(unittest.TestCase):
         self.assertEqual(float(dp['utility_safe_success']), .5)
         self.assertEqual(float(dp['utility_completion']), .5)
         self.assertEqual(float(dp['utility_path_efficiency']), 1.)
-        self.assertAlmostEqual(float(dp['overall_score']), 100 * (.5 * .5 / 3) ** .2)
+        self.assertAlmostEqual(float(dp['overall_score']), 100 * .5 ** .65 * (1 / 3) ** .01)
         self.assertEqual(dp['overall_score_status'], 'complete')
         self.assertEqual(float(dp['planning_budget_seconds']), .1)
-        self.assertEqual(set(json.loads(dp['score_weights_json']).values()), {.2})
+        self.assertEqual(json.loads(dp['score_weights_json']), dict(safe_success=.50, completion=.15,
+            collision_avoidance=.25, path_efficiency=.09, planning_efficiency=.01))
 
     def test_missing_geometry_and_incomplete_studies_have_no_scores(self):
         records = self.export()

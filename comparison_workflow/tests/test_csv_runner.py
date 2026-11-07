@@ -54,7 +54,8 @@ class CsvRunnerTests(unittest.TestCase):
             self.assertTrue(all(float(row['overall_score']) > 0 for row in summaries))
             metric = json.loads(Path(result['metric_json']).read_text())
             self.assertEqual(metric['planning_budget_seconds'], .1)
-            self.assertTrue(all(weight == .2 for weight in metric['weights'].values()))
+            self.assertEqual(metric['weights'], dict(safe_success=.50, completion=.15,
+                collision_avoidance=.25, path_efficiency=.09, planning_efficiency=.01))
             self.assertEqual(metric['aggregation'], 'equal_configuration_mean')
             self.assertTrue(working_paths)
             self.assertTrue(all(not path.exists() and not path.parent.exists()

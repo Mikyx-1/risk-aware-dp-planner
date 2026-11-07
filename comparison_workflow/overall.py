@@ -19,6 +19,8 @@ from typing import Mapping
 METRIC_VERSION = 'weighted-geometric-v1'
 CRITERIA = ('safe_success', 'completion', 'collision_avoidance',
             'path_efficiency', 'planning_efficiency')
+DEFAULT_WEIGHTS = MappingProxyType(dict(safe_success=.50, completion=.15,
+    collision_avoidance=.25, path_efficiency=.09, planning_efficiency=.01))
 
 
 def _finite(value, label, *, minimum=0., maximum=None):
@@ -47,7 +49,7 @@ class ScoreSettings:
     metric_version: str = field(default=METRIC_VERSION, init=False)
 
     def __post_init__(self):
-        weights = dict.fromkeys(CRITERIA, .2) if self.weights is None else dict(self.weights)
+        weights = dict(DEFAULT_WEIGHTS if self.weights is None else self.weights)
         if set(weights) != set(CRITERIA):
             raise ValueError('Score weights must name exactly the five criteria')
         weights = {name: _finite(weights[name], f'weight for {name}') for name in CRITERIA}
