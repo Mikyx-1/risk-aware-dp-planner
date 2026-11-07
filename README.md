@@ -111,8 +111,8 @@ the CSV. Use `--suite paper` for the original eight published settings, or
 `--maps 20 --humans 6` for a 20×20 experiment with six humans.
 Missing DQN is explicitly marked unavailable. CSV rows include K, map size,
 deadline, quality metrics, measured planning times and an overall score.
-The score uses five equally weighted criteria: safe success, completion,
-collision avoidance, completed-route efficiency and planning efficiency.
+Default score weights prioritize quality: safe success 50%, completion 15%,
+collision avoidance 25%, completed-route efficiency 9%, and planning efficiency 1%.
 Each run also retains `<stem>_overall.csv` with the method ranking and
 `<stem>_metric.json` with the weights, runtime budget and metric version.
 Auxiliary trial files remain temporary.
@@ -125,7 +125,7 @@ on up to twelve available CPUs (`--workers auto`). Parallel timing columns are
 labeled diagnostic; use `--workers 1` for isolated sequential planning times.
 
 Use `--planning-budget-seconds 0.1` to set the overall score's runtime reference,
-or `--score-weights 0.2,0.2,0.2,0.2,0.2` to specify its five weights.
+or `--score-weights 0.50,0.15,0.25,0.09,0.01` to specify its five weights.
 Previous and new algorithms should use identical benchmark and scoring settings;
 see the [overall metric instructions](COMPARISON_WORKFLOW.md#overall-metric).
 

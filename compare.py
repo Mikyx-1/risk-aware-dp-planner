@@ -42,7 +42,7 @@ def main():
     parser.add_argument('--no-cache', action='store_true', help='Recompute all baselines for fresh timing measurements')
     parser.add_argument('--output', type=Path, help='Output .csv file; existing files are never overwritten')
     parser.add_argument('--score-weights',
-        help='Five comma-separated weights: safe success, completion, collision avoidance, path efficiency, planning efficiency (default: 0.2 each)')
+        help='Five comma-separated weights: safe success, completion, collision avoidance, path efficiency, planning efficiency (default: 0.50,0.15,0.25,0.09,0.01)')
     parser.add_argument('--planning-budget-seconds', type=float, default=.1,
         help='Runtime normalization budget for the overall metric (default: 0.1 seconds)')
     parser.add_argument('--check', action='store_true', help='Check all Table 5 sources without running planners')

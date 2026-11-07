@@ -40,7 +40,12 @@ class ScoreSettingsTests(unittest.TestCase):
         self.assertEqual(json.loads(json.dumps(settings.to_dict())),
                          {'metric_version': METRIC_VERSION, 'weights': dict.fromkeys(CRITERIA, .2),
                           'planning_budget_seconds': .1})
-        self.assertEqual(ScoreSettings.from_config({}).to_dict(), settings.to_dict())
+        defaults = ScoreSettings()
+        self.assertEqual(dict(defaults.weights), dict(safe_success=.50, completion=.15,
+            collision_avoidance=.25, path_efficiency=.09, planning_efficiency=.01))
+        self.assertEqual(ScoreSettings.from_config({}).to_dict(), defaults.to_dict())
+        self.assertEqual(ScoreSettings.from_config({'score_weights': dict.fromkeys(CRITERIA, .2)}).to_dict(),
+                         settings.to_dict())
 
     def test_invalid_weights_and_budgets_are_rejected(self):
         for value in (0, -1, float('nan'), float('inf')):
@@ -56,7 +61,9 @@ class ScoreSettingsTests(unittest.TestCase):
 class ConfigurationScoreTests(unittest.TestCase):
     def test_normalized_reference_case_and_configurable_budget(self):
         result = score_configuration([outcome()], 4)
-        self.assertAlmostEqual(result['overall_score'], 100 * .5**.2)
+        self.assertAlmostEqual(result['overall_score'], 100 * .5**.01)
+        equal_weights = score_configuration([outcome()], 4, ScoreSettings(dict.fromkeys(CRITERIA, .2)))
+        self.assertAlmostEqual(equal_weights['overall_score'], 100 * .5**.2)
         faster_budget = score_configuration([outcome()], 4, ScoreSettings(planning_budget_seconds=1.))
         self.assertGreater(faster_budget['overall_score'], result['overall_score'])
         self.assertEqual(result['planning_efficiency'], .5)
@@ -67,7 +74,7 @@ class ConfigurationScoreTests(unittest.TestCase):
         self.assertEqual(result['completion'], .5)
         self.assertEqual(result['mean_completed_path_steps'], 8.)
         self.assertEqual(result['path_efficiency'], .5)
-        self.assertAlmostEqual(result['overall_score'], 100 * (.5**4)**.2)
+        self.assertAlmostEqual(result['overall_score'], 100 * .5**.75)
 
     def test_collisions_count_on_failed_and_completed_trials(self):
         result = score_configuration([outcome(contacts=2), outcome(goal=False, contacts=4)], 4)

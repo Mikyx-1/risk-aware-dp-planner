@@ -54,16 +54,16 @@ baseline caches may persist separately.
 ## Overall metric
 
 `comparison_workflow/overall.py` computes a versioned weighted geometric score
-from the raw physical trial outcomes. The five default weights are 0.2 each.
-For each method and configuration, the utilities are:
+from the raw physical trial outcomes. The default weights prioritize quality.
+For each method and configuration, the utilities and weights are:
 
-| Criterion | Utility from 0 to 1 |
-|---|---|
-| Safe success | Fraction of all trials reaching the goal without collisions |
-| Completion | Fraction of all trials reaching the goal |
-| Collision avoidance | `1 / (1 + mean physical collision events)` |
-| Path efficiency | Static shortest-path steps / mean steps of goal-completed routes |
-| Planning efficiency | `1 / (1 + mean planning seconds / budget seconds)` |
+| Criterion | Utility from 0 to 1 | Default weight |
+|---|---|---|
+| Safe success | Fraction of all trials reaching the goal without collisions | 50% |
+| Completion | Fraction of all trials reaching the goal | 15% |
+| Collision avoidance | `1 / (1 + mean physical collision events)` | 25% |
+| Path efficiency | Static shortest-path steps / mean steps of goal-completed routes | 9% |
+| Planning efficiency | `1 / (1 + mean planning seconds / budget seconds)` | 1% |
 
 The configuration score is `100 * product(utility ** weight)`. The method's
 overall score is the equally weighted mean of its configuration scores.
@@ -79,9 +79,9 @@ a planner timeout. To change it or the weights, use:
 
 ```sh
 python compare.py --workers 1 --planning-budget-seconds 0.1 \
-    --score-weights 0.2,0.2,0.2,0.2,0.2 --output previous.csv
+    --score-weights 0.50,0.15,0.25,0.09,0.01 --output previous.csv
 python compare.py --workers 1 --planning-budget-seconds 0.1 \
-    --score-weights 0.2,0.2,0.2,0.2,0.2 \
+    --score-weights 0.50,0.15,0.25,0.09,0.01 \
     --algorithm my_algorithm.py:plan --output new.csv
 ```
 
