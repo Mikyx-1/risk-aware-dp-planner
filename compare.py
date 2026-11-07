@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write performance and overall-score CSVs for map × human configurations.
 
-Runs recovered A*, MDP, RRT and released MPRL. Missing author DQN is explicitly
+Runs recovered A*, MDP, RRT and the selected MPRL variant. Missing author DQN is explicitly
 marked unavailable; generated grid layouts extend the original paper settings.
 """
 import argparse
@@ -32,6 +32,8 @@ def main():
     parser.add_argument('--seed', type=int, default=20261105, help='First execution seed; disjoint ranges per configuration')
     parser.add_argument('--scenarios', type=int, default=2000)
     parser.add_argument('--episodes', type=int, default=4000)
+    parser.add_argument('--mprl-variant', choices=('released', 'repaired'), default='repaired',
+        help='repaired (default): labeled generator repair with independent world RNG; released: unchanged source behavior')
     parser.add_argument('--mdp-backend', choices=('native', 'python'), default='native',
         help='Source-equivalent native training (default), or the original Python learner')
     parser.add_argument('--candidates', type=int, default=2000)

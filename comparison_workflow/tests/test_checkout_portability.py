@@ -48,7 +48,7 @@ class CheckoutPortabilityTests(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout+'\n'+run.stderr)
             with output.open(newline='') as stream:
                 rows = list(csv.DictReader(stream))
-            self.assertEqual({row['method'] for row in rows}, {'DP', 'A*', 'MDP', 'RRT*', 'MPRL'})
+            self.assertEqual({row['method'] for row in rows}, {'DP', 'A*', 'MDP', 'RRT*', 'MPRL (repaired)'})
             self.assertTrue(all(row['status'] == 'complete' for row in rows))
             self.assertTrue(all(row['synthetic_smoke'] == 'True' for row in rows))
             self.assertNotIn('research_candidates', output.read_text())

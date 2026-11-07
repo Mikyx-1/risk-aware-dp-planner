@@ -1,8 +1,9 @@
 """Vectorized implementation of the released geometric SIM filter.
 
-This accelerates the reference algorithm; it does not propose a better filter.
-Its control flow, candidate ordering, floating-point accumulation order, and
-the source's border test are retained. No random draws are used.
+The default preserves source control flow, ordering, floating-point accumulation
+and its border test exactly. The separately identified repaired profile checks
+the final candidate and uses both dimensions for rectangular borders. Neither
+profile changes geometric distances or uses random draws.
 """
 import numpy as np
 
@@ -41,8 +42,8 @@ def distance_row(env, paths, reference):
                                  ref[0],ref_delta[0],ref_norm[0],len(reference))
 
 
-def geometric_filter(env,path_set,beta=.5):
-    """SIM's exact ordered selection with batched distance-row evaluation."""
+def geometric_filter(env,path_set,beta=.5,*,repaired=False):
+    """Batched SIM selection, with explicit opt-in control-flow repairs."""
     if not path_set:
         return []
     min_length=min(len(path) for path in path_set)
@@ -51,7 +52,10 @@ def geometric_filter(env,path_set,beta=.5):
     for path in base_paths:
         count=0
         for point in path:
-            if 0 in point or (hasattr(env,'size') and env.size[0]-1 in point):
+            border=(point[0] in (0,env.width-1) or point[1] in (0,env.height-1)
+                    if repaired else
+                    0 in point or (hasattr(env,'size') and env.size[0]-1 in point))
+            if border:
                 count+=1
         verge.append(count)
     max_verge=max(verge)
@@ -71,7 +75,7 @@ def geometric_filter(env,path_set,beta=.5):
     refs,ref_delta,ref_norm=_encode_paths(better_path,longest)
     values=np.array([_encoded_distance_row(env,raw,delta,norm,lengths,
         refs[i],ref_delta[i],ref_norm[i],len(bp)) for i,bp in enumerate(better_path)])
-    while len(remaining)>1:
+    while len(remaining)>(0 if repaired else 1):
         mean=np.mean(values,axis=1,keepdims=True)
         mask=np.all(values>=beta*mean,axis=0)
         indices=np.where(mask)[0]

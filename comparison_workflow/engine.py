@@ -1,5 +1,6 @@
 """Run source-backed Table 5 methods on one shared, held-out execution future."""
 import copy
+from contextlib import nullcontext
 from dataclasses import asdict
 import hashlib
 import inspect
@@ -12,7 +13,8 @@ import time
 import traceback
 import numpy as np
 
-from .core import Problem, call_planner, derived_seed, load_planner, normalize_result, validate_path
+from .core import (Problem, call_planner, derived_seed, isolated_rng, load_planner,
+                   normalize_result, prepare_default_planner, validate_path)
 from .paper_baselines import baseline_availability, run_baseline
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,6 +100,8 @@ def _clone_execution_simulator(simulator):
 
 def _prepare_kernels(config):
     """Compile once before spawning workers, avoiding redundant cold builds."""
+    if config.get('algorithm', 'dp') == 'dp':
+        prepare_default_planner()
     from ._support.forecast_literal import load_kernel
     from ._support.q_learning_literal import load_q_kernel
     load_kernel()
@@ -121,11 +125,17 @@ def _trial_cache(problem, seed, config, base):
         identity['mdp_acceleration'] = {name: digest(Path(__file__).parent/name) for name in
             ('mdp_native.py', 'mdp_acceleration_kernel.cpp')}
     parameters = {**problem.baseline_config(), 'candidates': config['candidates'],
-                  'mdp_backend': backend}
+                  'mdp_backend': backend,
+                  'mprl_variant': config.get('mprl_variant', 'repaired')}
+    from .reference import mprl_metadata
+    parameters['world_protocol'] = mprl_metadata(parameters['mprl_variant'])['world_protocol']
+    if parameters['mprl_variant'] == 'repaired':
+        identity['mprl_repair_sha256'] = digest(Path(__file__).parent/'mprl_repaired.py')
     return TrialCache(config['baseline_cache'], parameters, seed, identity)
 
 
-def _record(problem, k, seed, selected, tape, output, forecast_hash, *, cache_hit=False, source_exact=True):
+def _record(problem, k, seed, selected, tape, output, forecast_hash, *, cache_hit=False,
+            source_exact=True, mprl_variant='released'):
     from .overall import shortest_path_steps
     _, _, score_path = dependencies()
     results, paths = {}, {}
@@ -141,7 +151,10 @@ def _record(problem, k, seed, selected, tape, output, forecast_hash, *, cache_hi
     cache = Path(output)/'tapes'/f'K{k}_seed{seed}.npz'
     np.savez_compressed(cache, positions_by_id=tape.positions_by_id,
         order=tape.order, human_ids=np.asarray(tape.human_ids, np.int32))
+    from .reference import mprl_metadata
+    metadata = mprl_metadata(mprl_variant)
     return {'humans': k, 'seed': seed, 'paths': paths, 'results': results,
+        'mprl_variant': mprl_variant, 'world_protocol': metadata['world_protocol'],
         'shortest_path_steps': shortest_path_steps(problem),
         'forecast_sha256': forecast_hash,
         'actual_forecast_shape': [problem.scenarios, k, problem.horizon+1, 2],
@@ -150,11 +163,12 @@ def _record(problem, k, seed, selected, tape, output, forecast_hash, *, cache_hi
 
 
 class PlanningClock:
-    def __init__(self):
+    def __init__(self, *, monotonic=False):
         self.calls = []
+        self.monotonic = monotonic
 
     def time(self):
-        value = time.time()
+        value = time.perf_counter() if self.monotonic else time.time()
         self.calls.append((value, time.process_time()))
         return value
 
@@ -162,12 +176,16 @@ class PlanningClock:
 def run_trial(k, seed, config, output):
     """All planner calls finish before capture_tape is allowed to run."""
     base, capture_tape, score_path = dependencies()
-    from .reference import load_definitions
+    from .reference import load_definitions, mprl_metadata
     from ._support.forecast_literal import load_kernel
     from ._support.q_learning_literal import load_q_kernel
     prepared = time.perf_counter()
+    variant = config.get('mprl_variant', 'repaired')
+    variant_metadata = mprl_metadata(variant)
     problem = make_problem(k, config)
     planner = load_planner(config['algorithm'])
+    if config['algorithm'] == 'dp':
+        prepare_default_planner()
     trial_cache = _trial_cache(problem, seed, config, base)
     if trial_cache is not None and trial_cache.exists():
         forecasts, selected, metadata = trial_cache.load_inputs()
@@ -186,11 +204,34 @@ def run_trial(k, seed, config, output):
         tape = trial_cache.load_tape(after_selection=True)
         row = _record(problem, k, seed, selected, tape, output,
             metadata['forecast_content_sha256'], cache_hit=True,
-            source_exact=metadata['source_evaluator_exact'])
+            source_exact=metadata['source_evaluator_exact'], mprl_variant=variant)
         row['baseline_cache_key'] = trial_cache.key
         row['preparation_seconds_excluded_from_planning'] = cache_preparation
         return row
-    base.initialize('workflow', source_dir=config.get('baseline_source_dir'))
+    context = {}
+    base.initialize('workflow', source_dir=config.get('baseline_source_dir'),
+                    mprl_variant=variant, problem=problem, context=context)
+    if variant == 'repaired':
+        learner = base.SOURCE['MPRLQLearningAgent']
+        initialize_learner = learner.__init__
+
+        def timed_learner(self, *args, **kwargs):
+            before, cpu = time.perf_counter(), time.process_time()
+            initialize_learner(self, *args, **kwargs)
+            context['mprl_learner_setup_wall'] = time.perf_counter()-before
+            context['mprl_learner_setup_cpu'] = time.process_time()-cpu
+
+        learner.__init__ = timed_learner
+        simulator_type = base.SOURCE['MultiHumanSimulator']
+        initialize_simulator = simulator_type.__init__
+
+        def timed_simulator(self, *args, **kwargs):
+            before, cpu = time.perf_counter(), time.process_time()
+            initialize_simulator(self, *args, **kwargs)
+            context['shared_simulator_setup_wall'] = time.perf_counter()-before
+            context['shared_simulator_setup_cpu'] = time.process_time()-cpu
+
+        simulator_type.__init__ = timed_simulator
     load_kernel()
     load_q_kernel()
     base.MAP = (problem.start, problem.goal, list(problem.human_starts),
@@ -203,16 +244,18 @@ def run_trial(k, seed, config, output):
         kwargs['N'] = config['candidates']
         return generator_init(self, *args, **kwargs)
     base.SOURCE['MultiPathGenerator'].__init__ = configured_generator
-    clock = PlanningClock()
+    clock = PlanningClock(monotonic=variant == 'repaired')
     base.SOURCE['time'] = clock
     literal_evaluate = load_definitions(config.get('baseline_source_dir'))['Evaluation_collision_with_human']
     base.CONTEXT = {'seed': seed, 'phases': {}}
-    context = {}
     simulate = base.SOURCE['MultiHumanSimulator'].simulate
 
     def forecast_with_cpu(simulator, *args, **kwargs):
         cpu = time.process_time()
-        value = simulate(simulator, *args, **kwargs)
+        private = (isolated_rng(derived_seed(seed, 'common-forecast-v1'))
+                   if variant == 'repaired' else nullcontext())
+        with private:
+            value = simulate(simulator, *args, **kwargs)
         context['forecast_cpu'] = time.process_time()-cpu
         return value
 
@@ -230,17 +273,37 @@ def run_trial(k, seed, config, output):
         candidate = call_planner(planner, problem, forecasts if uses_forecasts else None,
             derived_seed(seed, 'candidate-private-planning'))
         forecast_wall = base.CONTEXT['phases']['forecasting_with_state_propagation']
-        allocated_wall = forecast_wall+conversion_wall if uses_forecasts else 0.
-        allocated_cpu = context['forecast_cpu']+conversion_cpu if uses_forecasts else 0.
+        shared_wall = forecast_wall+conversion_wall+context.get('shared_simulator_setup_wall', 0.)
+        shared_cpu = context['forecast_cpu']+conversion_cpu+context.get('shared_simulator_setup_cpu', 0.)
+        allocated_wall = shared_wall if uses_forecasts else 0.
+        allocated_cpu = shared_cpu if uses_forecasts else 0.
         candidate.update(shared_forecast_wall_seconds=allocated_wall,
             uses_shared_forecasts=uses_forecasts,
             planning_wall_seconds=candidate['selection_wall_seconds']+allocated_wall,
             planning_cpu_seconds=candidate['selection_cpu_seconds']+allocated_cpu)
-        mprl = normalize_result(original_path, problem)
+        no_candidate = bool(context.get('mprl_no_complete_candidate'))
+        mprl = normalize_result(None if no_candidate else original_path, problem)
         if len(clock.calls) != 2:
             raise AssertionError('MPRL planning timer boundaries changed')
         mprl.update(planning_wall_seconds=clock.calls[1][0]-clock.calls[0][0],
-            planning_cpu_seconds=clock.calls[1][1]-clock.calls[0][1])
+            planning_cpu_seconds=clock.calls[1][1]-clock.calls[0][1],
+            provenance=dict(variant_metadata))
+        if variant == 'repaired':
+            setup_wall = context['mprl_learner_setup_wall']
+            setup_cpu = context['mprl_learner_setup_cpu']
+            simulator_wall = context['shared_simulator_setup_wall']
+            simulator_cpu = context['shared_simulator_setup_cpu']
+            mprl['planning_wall_seconds'] += setup_wall+simulator_wall
+            mprl['planning_cpu_seconds'] += setup_cpu+simulator_cpu
+            mprl['provenance'].update(learner_setup_wall_seconds=setup_wall,
+                learner_setup_cpu_seconds=setup_cpu,
+                simulator_setup_wall_seconds=simulator_wall,
+                simulator_setup_cpu_seconds=simulator_cpu,
+                timing_scope='Legal-action cache and human simulator setup, Q training, candidate generation, filtering, shared forecasting and risk selection; environment construction excluded')
+        if no_candidate:
+            mprl['provenance']['no_complete_candidate'] = True
+        if 'mprl_repair_diagnostics' in context:
+            mprl['provenance']['repair_diagnostics'] = context['mprl_repair_diagnostics']
         selected = {'mprl': mprl, 'candidate': candidate}
         for method in ('astar', 'mdp', 'rrt'):
             parameters = problem.baseline_config()
@@ -258,21 +321,30 @@ def run_trial(k, seed, config, output):
         if hashlib.sha256(forecasts.tobytes()).hexdigest() != forecast_hash:
             raise AssertionError('A planner changed common forecast data')
         # No execution future exists until every method has fixed its route.
-        tape = capture_tape(simulator, problem.horizon,
-                            clone_simulator=_clone_execution_simulator)
-        after_py, after_np = random.getstate(), np.random.get_state()
-        random.setstate(execution_py)
-        np.random.set_state(execution_np)
-        actual = literal_evaluate(original_path, _clone_execution_simulator(simulator), goal)
+        if variant == 'repaired':
+            execution_seed = derived_seed(seed, 'common-execution-v1')
+            with isolated_rng(execution_seed):
+                tape = capture_tape(simulator, problem.horizon,
+                                    clone_simulator=_clone_execution_simulator)
+            with isolated_rng(execution_seed):
+                actual = literal_evaluate(original_path, _clone_execution_simulator(simulator), goal)
+        else:
+            tape = capture_tape(simulator, problem.horizon,
+                                clone_simulator=_clone_execution_simulator)
+            after_py, after_np = random.getstate(), np.random.get_state()
+            random.setstate(execution_py)
+            np.random.set_state(execution_np)
+            actual = literal_evaluate(original_path, _clone_execution_simulator(simulator), goal)
+            random.setstate(after_py)
+            np.random.set_state(after_np)
         expected = score_path(original_path, tape, goal)['source_values']
         if actual != expected:
             raise AssertionError('Original source scoring differs from common-tape replay')
-        random.setstate(after_py)
-        np.random.set_state(after_np)
-        context['row'] = _record(problem, k, seed, selected, tape, output, forecast_hash)
+        context['row'] = _record(problem, k, seed, selected, tape, output, forecast_hash,
+                                 mprl_variant=variant)
         context['forecasts'] = forecasts
-        context['shared_wall'] = forecast_wall+conversion_wall
-        context['shared_cpu'] = context['forecast_cpu']+conversion_cpu
+        context['shared_wall'] = shared_wall
+        context['shared_cpu'] = shared_cpu
         return expected
 
     base.SOURCE['Evaluation_collision_with_human'] = compare
@@ -343,6 +415,9 @@ def run_study(config, output, *, trial_runner=None, availability=None):
     config.setdefault('scenarios', 2000)
     config.setdefault('episodes', 4000)
     config.setdefault('mdp_backend', 'native')
+    config.setdefault('mprl_variant', 'repaired')
+    from .reference import mprl_metadata
+    variant_metadata = mprl_metadata(config['mprl_variant'])
     config.setdefault('candidates', 2000)
     config.setdefault('horizon', 80)
     config.setdefault('seed', 20261105)
@@ -405,6 +480,7 @@ def run_study(config, output, *, trial_runner=None, availability=None):
         base, _, _ = dependencies()
         sources.update(base.implementation_hashes(config.get('baseline_source_dir')))
     manifest = {'status': 'running', 'coverage_complete': True, 'coverage': available,
+        'mprl': variant_metadata, 'world_protocol': variant_metadata['world_protocol'],
         'overall_metric': metric.to_dict(),
         'methods': list(METHODS), 'config': config, 'source_sha256': sources,
         'protocol': 'All Table 5 methods plus candidate; common source-carryover human future generated only after all routes are selected',
@@ -412,6 +488,11 @@ def run_study(config, output, *, trial_runner=None, availability=None):
         'source_fidelity': 'Recovered author snapshots; A* and RRT lack human-risk penalties described in manuscript. No exact published Table 5 numeric reproduction claim.',
         'seed_policy': 'Disjoint per-K uint32 trial ranges; baseline and candidate private planning seeds are derived separately and never supplied as execution state.',
         'started_unix': time.time()}
+    if config['mprl_variant'] == 'repaired':
+        manifest.update(
+            timing_scope='Warm planning including MPRL learner/legal-action cache and human simulator construction; candidate shared forecast allocation includes simulator setup. Environment construction, compilation/import, tape capture and scoring excluded. Parallel times diagnostic.',
+            source_fidelity='Recovered author snapshots with an explicitly labeled MPRL generator repair; repaired MPRL is not source-equivalent. No exact published numeric reproduction claim.',
+            seed_policy='Disjoint per-configuration uint32 trials; private planner RNGs; independently derived common-forecast-v1 and common-execution-v1 seeds. Original simulator forecast carryover is retained. Released and repaired world protocols are not paired across studies.')
     if configurations is not None:
         missing_paper_methods = ['dqn'] if any(
             'dqn' in item.get('methods_in_paper', []) or

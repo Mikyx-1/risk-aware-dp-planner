@@ -493,7 +493,7 @@ class ActualCliSmokeTests(unittest.TestCase):
             with output.open(newline='') as stream:
                 rows = list(csv.DictReader(stream))
             self.assertEqual(len(rows), 5)
-            self.assertEqual({row['method'] for row in rows}, {'DP', 'A*', 'MDP', 'RRT*', 'MPRL'})
+            self.assertEqual({row['method'] for row in rows}, {'DP', 'A*', 'MDP', 'RRT*', 'MPRL (repaired)'})
             for row in rows:
                 self.assertEqual((row['K'], row['map_rows'], row['map_cols'], row['horizon']),
                                  ('2', '3', '4', '8'))
