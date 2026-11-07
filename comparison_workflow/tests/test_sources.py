@@ -48,6 +48,24 @@ class SourceBootstrapTests(unittest.TestCase):
                 sources.source_path('fixture', self.root)
             self.assertFalse(sources.source_availability(self.root, ['fixture'])['fixture']['available'])
 
+    def test_paper_map_sizes_are_distinct_pinned_fetch_inputs(self):
+        roles = ['warehouse_map_10', 'warehouse_map_20', 'warehouse_map']
+        records = []
+        for role in roles:
+            try:
+                records.append(sources.source_record(role))
+            except FileNotFoundError:
+                self.skipTest('Fetch pinned maps before running the map-fetch integration check')
+        data = {record['repository_path']: Path(record['local_path']).read_bytes()
+                for record in records}
+        with patch.object(sources, '_download',
+                          side_effect=lambda spec: data[spec['repository_path']]) as download:
+            fetched = sources.fetch_sources(self.root, roles=roles)
+        self.assertEqual(download.call_count, 3)
+        self.assertEqual([record['role'] for record in fetched], roles)
+        self.assertEqual([record['sha256'] for record in fetched],
+                         [sources.SOURCE_SPECS[role]['sha256'] for role in roles])
+
     def test_download_is_verified_before_atomic_cache_publication(self):
         with patch.object(sources, 'urlopen', return_value=Response()) as request:
             path = sources.source_path('fixture', self.root, fetch=True)

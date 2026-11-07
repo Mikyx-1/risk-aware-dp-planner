@@ -54,6 +54,12 @@ def make_problem(k, config):
         return Problem((3, 4), frozenset(), (0, 0), (3, 0),
             ((3, 2), (0, 2))[:k], ((0, 2), (3, 2))[:k],
             horizon=8, scenarios=config['scenarios'], episodes=config['episodes'])
+    if config.get('configuration_id'):
+        from .configurations import resolve_configuration
+        problem = resolve_configuration(config['configuration_id'], config)
+        if len(problem.human_starts) != k:
+            raise ValueError('Configuration human count differs from scheduled trial')
+        return problem
     from .reference import read_map
     start, goal, starts, goals, shape, obstacles = read_map(config.get('baseline_source_dir'))
     return Problem(tuple(shape), frozenset(obstacles), tuple(start), tuple(goal),
@@ -74,7 +80,12 @@ def _trial_cache(problem, seed, config, base):
         'harness': {name: digest(Path(__file__).parent/name) for name in
                     ('engine.py', 'core.py', 'paper_baselines.py')},
         'python': sys.version, 'numpy': np.__version__}
-    parameters = {**problem.baseline_config(), 'candidates': config['candidates']}
+    backend = config.get('mdp_backend', 'native')
+    if backend == 'native':
+        identity['mdp_acceleration'] = {name: digest(Path(__file__).parent/name) for name in
+            ('mdp_native.py', 'mdp_acceleration_kernel.cpp')}
+    parameters = {**problem.baseline_config(), 'candidates': config['candidates'],
+                  'mdp_backend': backend}
     return TrialCache(config['baseline_cache'], parameters, seed, identity)
 
 
@@ -195,6 +206,8 @@ def run_trial(k, seed, config, output):
         selected = {'mprl': mprl, 'candidate': candidate}
         for method in ('astar', 'mdp', 'rrt'):
             parameters = problem.baseline_config()
+            if method == 'mdp':
+                parameters['mdp_backend'] = config.get('mdp_backend', 'native')
             if config.get('baseline_source_dir'):
                 parameters['baseline_source_dir'] = config['baseline_source_dir']
             result = run_baseline(method, parameters, seed=derived_seed(seed, method+'-private-planning'))
@@ -239,9 +252,29 @@ def run_trial(k, seed, config, output):
 def _job(payload):
     k, seed, config, output = payload
     try:
-        return run_trial(k, seed, config, output)
+        row = run_trial(k, seed, config, output)
+        if config.get('configuration_id'):
+            row['configuration_id'] = config['configuration_id']
+            row['configuration'] = _configuration_metadata(config['configuration_id'], config)
+        return row
     except Exception:
-        return {'humans': k, 'seed': seed, 'error': traceback.format_exc()}
+        return {'humans': k, 'seed': seed, 'configuration_id': config.get('configuration_id'),
+                'error': traceback.format_exc()}
+
+
+def _configuration_metadata(name, config):
+    """Record the actual selected deadline, including an explicit override."""
+    from .configurations import configuration_details, resolve_configuration
+    details = configuration_details(name)
+    problem = resolve_configuration(name, config)
+    details['human_starts'] = [list(point) for point in problem.human_starts]
+    details['human_goals'] = [list(point) for point in problem.human_goals]
+    if config.get('horizon_override') is not None:
+        details['horizon'] = config['horizon_override']
+        details['paper_configuration'] = (
+            details['paper_configuration']
+            and details['horizon'] == configuration_details(name)['horizon'])
+    return details
 
 
 def _json_default(value):
@@ -266,18 +299,37 @@ def run_study(config, output, *, trial_runner=None, availability=None):
     config.setdefault('humans', [2, 4, 6, 8, 10])
     config.setdefault('scenarios', 2000)
     config.setdefault('episodes', 4000)
+    config.setdefault('mdp_backend', 'native')
     config.setdefault('candidates', 2000)
     config.setdefault('horizon', 80)
     config.setdefault('seed', 20261105)
     if any(type(config[n]) is not int or config[n] < 1 for n in
            ('workers', 'rounds', 'scenarios', 'episodes', 'candidates', 'horizon')):
         raise ValueError('Study counts and budgets must be positive integers')
-    ks = config['humans']
-    if not ks or len(ks) != len(set(ks)) or any(type(k) is not int or k not in (2, 4, 6, 8, 10) for k in ks):
-        raise ValueError('Use distinct Table 5 human counts from 2,4,6,8,10')
+    if config['mdp_backend'] not in ('native', 'python'):
+        raise ValueError('MDP backend must be native or python')
+    if (config.get('horizon_override') is not None
+            and (type(config['horizon_override']) is not int or config['horizon_override'] < 1)):
+        raise ValueError('An explicit horizon override must be a positive integer')
+    configurations = config.get('configurations')
+    if configurations is not None:
+        from .configurations import configuration_source, resolve_configuration
+        if not configurations or len(set(configurations)) != len(configurations):
+            raise ValueError('Use distinct, nonempty named configurations')
+        details = [_configuration_metadata(name, config) for name in configurations]
+        map_sources = {name: configuration_source(name, config.get('baseline_source_dir'))
+                       for name in configurations}
+        for name in configurations:
+            resolve_configuration(name, config)
+        ks = [item['humans'] for item in details]
+        config['humans'] = ks
+    else:
+        ks = config['humans']
+        if not ks or len(ks) != len(set(ks)) or any(type(k) is not int or k not in (2, 4, 6, 8, 10) for k in ks):
+            raise ValueError('Use distinct Table 5 human counts from 2,4,6,8,10')
     if type(config['seed']) is not int or config['seed'] < 0 or config['seed']+len(ks)*config['rounds'] > 2**32:
         raise ValueError('Seed range must fit the source NumPy uint32 interface')
-    if config.get('smoke') and ks != [2]:
+    if config.get('smoke') and (ks != [2] or configurations is not None):
         raise ValueError('Synthetic smoke mode uses K=2 only')
     if trial_runner is not None and config['workers'] != 1:
         raise ValueError('An injected test runner requires one worker')
@@ -292,9 +344,17 @@ def run_study(config, output, *, trial_runner=None, availability=None):
     output.mkdir(parents=True)
     (output/'tapes').mkdir()
     sources = {str(path): digest(path) for path in Path(__file__).parent.glob('*.py')}
+    if config['mdp_backend'] == 'native':
+        kernel_source = Path(__file__).parent/'mdp_acceleration_kernel.cpp'
+        sources[str(kernel_source.resolve())] = digest(kernel_source)
+    if configurations is not None:
+        sources.update({source['local_path']: source['sha256'] for source in map_sources.values()})
     filename = inspect.getsourcefile(planner)
     if filename:
         sources[str(Path(filename).resolve())] = digest(filename)
+    if config['algorithm'] == 'dp':
+        implementation = ROOT/'src/risk_aware_dp/planning.py'
+        sources[str(implementation)] = digest(implementation)
     for asset in getattr(planner, 'comparison_files', ()):
         path = Path(asset).expanduser().resolve()
         sources[str(path)] = digest(path)
@@ -308,16 +368,33 @@ def run_study(config, output, *, trial_runner=None, availability=None):
         'source_fidelity': 'Recovered author snapshots; A* and RRT lack human-risk penalties described in manuscript. No exact published Table 5 numeric reproduction claim.',
         'seed_policy': 'Disjoint per-K uint32 trial ranges; baseline and candidate private planning seeds are derived separately and never supplied as execution state.',
         'started_unix': time.time()}
+    if configurations is not None:
+        missing_paper_methods = ['dqn'] if any(
+            'dqn' in item.get('methods_in_paper', []) or
+            'dqn' in item.get('comparison_methods', []) for item in details) else []
+        manifest.update(configurations=details,
+            configuration_sources=map_sources,
+            paper_method_coverage_complete=not missing_paper_methods,
+            missing_paper_methods=missing_paper_methods,
+            dqn_status='Author implementation not identified; not substituted with a generic DQN',
+            protocol='All available recovered author methods plus candidate; named map/human/deadline configurations; common execution generated only after route selection')
     _write(output/'manifest.json', manifest)
-    jobs = [(k, config['seed']+i*config['rounds']+j, config, output)
+    jobs = [(k, config['seed']+i*config['rounds']+j,
+             {**config, 'configuration_id': configurations[i]} if configurations is not None else config, output)
             for i, k in enumerate(ks) for j in range(config['rounds'])]
-    expected_ids = {(k, seed) for k, seed, _, _ in jobs}
+    expected_ids = {(job_config.get('configuration_id', k), seed) for k, seed, job_config, _ in jobs}
     observed_ids = set()
     rows, pool = [], None
     try:
         if config['workers'] == 1:
-            iterator = (trial_runner(k, seed, config, output) if trial_runner is not None else _job((k, seed, config, output))
-                        for k, seed, _, _ in jobs)
+            def sequential_rows():
+                for k, seed, job_config, _ in jobs:
+                    row = trial_runner(k, seed, job_config, output) if trial_runner is not None else _job((k, seed, job_config, output))
+                    if configurations is not None:
+                        row.setdefault('configuration_id', job_config['configuration_id'])
+                        row.setdefault('configuration', _configuration_metadata(job_config['configuration_id'], job_config))
+                    yield row
+            iterator = sequential_rows()
         else:
             pool = multiprocessing.get_context('spawn').Pool(config['workers'])
             iterator = pool.imap_unordered(_job, jobs)
@@ -328,9 +405,17 @@ def run_study(config, output, *, trial_runner=None, availability=None):
                 stream.flush()
                 if 'error' in row:
                     raise RuntimeError(f"Comparison failed at K={row.get('humans')}, seed={row.get('seed')}:\n{row['error']}")
-                identity = (row.get('humans'), row.get('seed'))
+                identity = (row.get('configuration_id') if configurations is not None else row.get('humans'), row.get('seed'))
                 if identity not in expected_ids or identity in observed_ids:
                     raise ValueError('Worker returned an unexpected or duplicated human-count/seed pair')
+                if configurations is not None:
+                    expected_details = _configuration_metadata(row['configuration_id'], config)
+                    if row.get('humans') != expected_details['humans']:
+                        raise ValueError('Worker returned a human count that differs from its configuration')
+                    supplied_details = row.get('configuration', {})
+                    if any(supplied_details.get(key) != expected_details[key]
+                           for key in ('id', 'shape', 'humans', 'horizon')):
+                        raise ValueError('Worker returned configuration metadata that differs from its scheduled problem')
                 observed_ids.add(identity)
                 if len(rows) % 10 == 0 or len(rows) == len(jobs):
                     print(json.dumps({'completed': len(rows), 'requested': len(jobs),

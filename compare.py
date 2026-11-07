@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Compare a new fixed-path algorithm with every method in paper Table 5."""
+"""Write one performance CSV over map-size × human-count configurations.
+
+Runs recovered A*, MDP, RRT and released MPRL. Missing author DQN is explicitly
+marked unavailable; generated grid layouts extend the original paper settings.
+"""
 import argparse
 from datetime import datetime
 import json
@@ -13,27 +17,50 @@ for variable in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', '
 
 
 def main():
-    from comparison_workflow.engine import coverage, run_study
+    from comparison_workflow.engine import coverage
+    from comparison_workflow.csv_runner import run_csv_study
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--algorithm', default='dp', help='dp, file.py:plan or package.module:plan')
-    parser.add_argument('--humans', default='2,4,6,8,10', help='Table 5 human counts')
-    parser.add_argument('--rounds', type=int, default=100, help='Paired trials per K (paper: 100)')
+    parser.add_argument('--suite', choices=('grid', 'paper', 'table5', 'extended'), default='grid',
+        help='grid: map sizes × K (default); paper: original eight published settings')
+    parser.add_argument('--maps', help='Comma-separated map sizes: 10,20,40 (grid suite only)')
+    parser.add_argument('--humans', help='Comma-separated K values (1..10), for grid or table5')
+    parser.add_argument('--layout-seeds', help='Comma-separated human-layout seeds (grid only; default: 20261107)')
+    parser.add_argument('--rounds', type=int, default=100, help='Paired trials per configuration (default: 100)')
     parser.add_argument('--workers', type=int, default=1, help='Use 1 for interpretable sequential planning times')
-    parser.add_argument('--seed', type=int, default=20261105, help='First seed; disjoint ranges are allocated per K')
+    parser.add_argument('--seed', type=int, default=20261105, help='First execution seed; disjoint ranges per configuration')
     parser.add_argument('--scenarios', type=int, default=2000)
     parser.add_argument('--episodes', type=int, default=4000)
+    parser.add_argument('--mdp-backend', choices=('native', 'python'), default='native',
+        help='Source-equivalent native training (default), or the original Python learner')
     parser.add_argument('--candidates', type=int, default=2000)
-    parser.add_argument('--horizon', type=int, default=80)
+    parser.add_argument('--horizon', type=int, help='Explicit override; paper defaults are 20/40/80 by map size')
     parser.add_argument('--baseline-source-dir', type=Path, help='External pinned author-source cache')
     parser.add_argument('--baseline-cache', type=Path,
-        default=Path(__file__).resolve().parent/'comparison_cache', help='Reuse verified baseline quality data')
+        help='Optional baseline cache; reused timings are labeled historical in the CSV')
     parser.add_argument('--no-cache', action='store_true', help='Recompute all baselines for fresh timing measurements')
-    parser.add_argument('--output', type=Path, help='New directory; existing runs are never overwritten')
+    parser.add_argument('--output', type=Path, help='Output .csv file; existing files are never overwritten')
     parser.add_argument('--check', action='store_true', help='Check all Table 5 sources without running planners')
+    parser.add_argument('--list-configs', action='store_true', help='Print selected map/K/deadline settings and exit')
     parser.add_argument('--fetch-baselines', action='store_true', help='Download and verify pinned author sources, then exit')
     parser.add_argument('--offline', action='store_true', help='Require cached sources; never download missing baselines')
     parser.add_argument('--smoke', action='store_true', help='Fast synthetic wiring test, not paper performance evidence')
     args = parser.parse_args()
+    from comparison_workflow.configurations import configuration_details, select_configurations
+    try:
+        humans = None if args.humans is None else [int(value) for value in args.humans.split(',')]
+        maps = None if args.maps is None else [int(value) for value in args.maps.split(',')]
+        layout_seeds = None if args.layout_seeds is None else [int(value) for value in args.layout_seeds.split(',')]
+        configurations = select_configurations(args.suite, humans,
+            map_sizes=maps, layout_seeds=layout_seeds)
+    except ValueError as error:
+        parser.error(str(error))
+    if args.list_configs:
+        print(json.dumps({'suite': args.suite,
+            'configurations': [configuration_details(name) for name in configurations],
+            'total_configurations': len(configurations), 'paired_trials': len(configurations)*args.rounds,
+            'dqn': 'Author implementation not identified; unavailable methods are explicit in the CSV'}, indent=2))
+        return 0
     from comparison_workflow.sources import fetch_sources
     if args.fetch_baselines:
         if args.offline:
@@ -47,7 +74,11 @@ def main():
         return 0
     if args.check:
         result = coverage(args.baseline_source_dir)
-        print(json.dumps({'complete': all(v['available'] for v in result.values()), 'baselines': result}, indent=2))
+        print(json.dumps({'complete': all(v['available'] for v in result.values()),
+            'meaning_of_complete': 'All four available author baselines are verified; DQN is separate',
+            'baselines': result, 'configurations': [configuration_details(name) for name in configurations],
+            'dqn': {'available': False, 'required_for': 'Table 4 and additional grid experiments',
+                    'status': 'author_implementation_not_identified'}}, indent=2))
         return 0 if all(v['available'] for v in result.values()) else 2
     if not args.offline:
         try:
@@ -56,26 +87,35 @@ def main():
             print(f'Baseline setup failed: {error}', file=sys.stderr)
             return 2
     config = vars(args).copy()
-    config['humans'] = [int(value) for value in args.humans.split(',')]
+    config['configurations'] = configurations
+    config['maps'] = maps
+    config['layout_seeds'] = layout_seeds
+    config['humans'] = [configuration_details(name)['humans'] for name in configurations]
+    config['horizon_override'] = args.horizon
+    config['horizon'] = args.horizon or 80
     config.pop('output')
     config.pop('check')
+    config.pop('list_configs')
     config.pop('fetch_baselines')
     config.pop('offline')
-    config['baseline_cache'] = None if args.no_cache else str(args.baseline_cache.resolve())
+    config['baseline_cache'] = (str(args.baseline_cache.resolve())
+        if args.baseline_cache is not None and not args.no_cache else None)
     config.pop('no_cache')
     if args.baseline_source_dir:
         config['baseline_source_dir'] = str(args.baseline_source_dir.resolve())
     if args.smoke:
         config.update(humans=[2], rounds=1, horizon=8, episodes=30, scenarios=16, candidates=16, workers=1)
+        config.pop('configurations')
     root = Path(__file__).resolve().parent
-    output = args.output or root/'comparison_runs'/datetime.now().strftime('%Y%m%d_%H%M%S_%f')
+    output = args.output or root/'comparison_runs'/datetime.now().strftime('results_%Y%m%d_%H%M%S_%f.csv')
     try:
-        result = run_study(config, output)
+        result = run_csv_study(config, output)
     except (Exception, KeyboardInterrupt) as error:
         print(f'Comparison incomplete: {error}', file=sys.stderr)
+        for note in getattr(error, '__notes__', ()):
+            print(note, file=sys.stderr)
         return 1
-    print(json.dumps({'complete': result['complete'], 'trials': result['trials'],
-        'report': str(output.resolve()/'report.md'), 'csv': str(output.resolve()/'results.csv')}, indent=2))
+    print(f"CSV: {result['csv']}")
     return 0
 
 

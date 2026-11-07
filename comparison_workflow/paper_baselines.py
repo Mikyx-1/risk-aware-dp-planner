@@ -147,6 +147,10 @@ def run_baseline(name, problem, *, seed):
     name = _ALIASES.get(str(name).lower(), str(name).lower())
     if name not in _REQUIRES:
         raise ValueError(f'No author adapter here for {name!r}; MPRL uses its trusted engine')
+    preparation_started = time.perf_counter()
+    mdp_backend = problem.get('mdp_backend', 'native') if name == 'mdp' else None
+    if name == 'mdp' and mdp_backend not in ('native', 'python'):
+        raise ValueError('MDP backend must be native or python')
     required = {role: _source(role, problem) for role in _REQUIRES[name]}
     namespace = _namespace()
     environment_role = 'rrt_environment' if name == 'rrt' else 'environment'
@@ -160,6 +164,12 @@ def run_baseline(name, problem, *, seed):
     obstacles = set(map(tuple, problem['obstacles']))
     env = namespace['Env'](start, goal, obstacles, shape)
     horizon = int(problem.get('horizon', 80))
+    native_train = None
+    if mdp_backend == 'native':
+        from .mdp_native import prepare, train_mdp
+        prepare()
+        native_train = train_mdp
+    preparation_seconds = time.perf_counter()-preparation_started
     settings = {}
     with _private_randomness(seed):
         wall, cpu = time.perf_counter(), time.process_time()
@@ -183,8 +193,12 @@ def run_baseline(name, problem, *, seed):
             # Historical evaluation_mdp uses this constructor's original
             # steps_per_sim default; learning itself calls _simulate_step.
             humans = namespace['MultiHumanSimulator'](env, starts, human_goals, len(starts))
-            q, _ = agent.q_learning_with_human(settings['alpha'], settings['gamma'],
-                settings['epsilon'], start, goal, humans)
+            if native_train is None:
+                q, _ = agent.q_learning_with_human(settings['alpha'], settings['gamma'],
+                    settings['epsilon'], start, goal, humans)
+            else:
+                q, _ = native_train(agent, humans, settings['alpha'], settings['gamma'],
+                    settings['epsilon'], start, goal)
             raw = namespace['path_generator_with_human'](env, q, start, goal, horizon)
         seconds, cpu_seconds = time.perf_counter()-wall, time.process_time()-cpu
     path = _coordinates(raw)
@@ -195,8 +209,10 @@ def run_baseline(name, problem, *, seed):
               'A* and the historical RRT* driver use static geometry without human-risk costs.')
     return {'path': path, 'status': status, 'source_planned_steps': max(0, len(path)-1),
         'source_reached_goal': reached, 'wall_seconds': seconds,
-        'cpu_seconds': cpu_seconds, 'provenance': {
-            'method': name, 'implementation': 'unchanged_recovered_author_definitions',
+        'cpu_seconds': cpu_seconds, 'preparation_wall_seconds': preparation_seconds, 'provenance': {
+            'method': name, 'implementation': ('source_equivalent_native_mdp'
+                if mdp_backend == 'native' else 'unchanged_recovered_author_definitions'),
+            'mdp_backend': mdp_backend,
             'files': [required[role][1] for role in _REQUIRES[name]],
             'settings': settings, 'publication_fidelity': caveat,
             'timing_scope': 'Planner construction/training/route generation; source loading and environment construction excluded',

@@ -68,6 +68,14 @@ SOURCE_SPECS = {
         'relative_path': 'c5e974d4/yaml/40x40.yaml', 'commit': HISTORICAL_COMMIT,
         'repository_path': 'yaml/40x40.yaml',
         'sha256': '77f29632baffeb2083356cf776008ea93725b983833d182786f6514232cadd0a'},
+    'warehouse_map_10': {
+        'relative_path': 'c5e974d4/yaml/10x10.yaml', 'commit': HISTORICAL_COMMIT,
+        'repository_path': 'yaml/10x10.yaml',
+        'sha256': 'b9ae4b26cc9a28d06875ef699fee0e0671a01fa1df1af38cafd1aac1a99ba095'},
+    'warehouse_map_20': {
+        'relative_path': 'c5e974d4/yaml/20x20.yaml', 'commit': HISTORICAL_COMMIT,
+        'repository_path': 'yaml/20x20.yaml',
+        'sha256': 'c6ee25567f61db456ec3ed1aee7c225e10b1ca05e7466f23b346f4b3b2767e99'},
 }
 
 
