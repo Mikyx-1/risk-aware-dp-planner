@@ -115,6 +115,13 @@ class NativeMdpTests(unittest.TestCase):
                 self.parity(seed=44,factor=factor,human_starts=((4,2),(0,2)),
                             human_goals=((4,3),(0,3)))
 
+    def test_settled_overlapping_humans_retain_conflicts_priority_and_rng(self):
+        # All agents wait at their goals for every learning step. Two share
+        # a goal so the source still records conflicts on every step.
+        self.parity(seed=93,episodes=40,
+                    human_starts=((4,1),(4,1),(0,0)),
+                    human_goals=((4,1),(4,1),(0,0)))
+
     def test_robot_already_at_goal_matches_resets_without_random_draws(self):
         self.parity(seed=81,start=(4,3),goal=(4,3),warm=True)
 

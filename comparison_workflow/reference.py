@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 from abc import ABC, abstractmethod
 from collections import Counter, defaultdict
+from functools import lru_cache
 import copy
 import hashlib
 import math
@@ -27,6 +28,14 @@ SOURCE_DIR = None
 MPRL_ROLES = ('mprl_environment', 'mprl_agent', 'mprl_paths', 'mprl_main')
 
 
+@lru_cache(maxsize=32)
+def _compiled_definitions(filename, contents):
+    tree=ast.parse(contents, filename=filename)
+    tree.body=[node for node in tree.body
+               if isinstance(node, (ast.ClassDef, ast.FunctionDef))]
+    return compile(tree, filename, 'exec')
+
+
 def load_definitions(source_dir=None):
     """Load unchanged author definitions while omitting GUI/import-time CLIs."""
     from .sources import source_path
@@ -37,10 +46,9 @@ def load_definitions(source_dir=None):
         abstractmethod=abstractmethod, tqdm=lambda value, **kwargs: value)
     for role in MPRL_ROLES:
         path = source_path(role, source_dir=source_dir)
-        tree = ast.parse(path.read_bytes(), filename=str(path))
-        tree.body = [node for node in tree.body
-                     if isinstance(node, (ast.ClassDef, ast.FunctionDef))]
-        exec(compile(tree, str(path), 'exec'), namespace)
+        # source_path verifies the pinned bytes on every load. Reuse only
+        # immutable compiled code; execution creates isolated classes/globals.
+        exec(_compiled_definitions(str(path), path.read_bytes()), namespace)
         if role == 'mprl_agent':
             namespace['MPRLQLearningAgent'] = namespace['QLearningAgent']
     return namespace

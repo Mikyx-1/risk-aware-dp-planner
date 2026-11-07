@@ -59,7 +59,7 @@ class ExecutionTape:
         return self.ordered_positions[1:]
 
 
-def capture_tape(simulator, horizon: int) -> ExecutionTape:
+def capture_tape(simulator, horizon: int, *, clone_simulator=copy.deepcopy) -> ExecutionTape:
     """Clone/reset a source simulator and record `horizon` execution steps.
 
     Calls source reset() once, which preserves existing back_point values and
@@ -71,7 +71,7 @@ def capture_tape(simulator, horizon: int) -> ExecutionTape:
     horizon = int(horizon)
     if horizon < 0:
         raise ValueError("horizon must be nonnegative")
-    sim = copy.deepcopy(simulator)
+    sim = clone_simulator(simulator)
     sim.reset()
     ids = tuple(sorted(agent.agent_id for agent in sim.agents))
     if not ids or len(ids) != len(set(ids)):

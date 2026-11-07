@@ -27,7 +27,8 @@ def main():
     parser.add_argument('--humans', help='Comma-separated K values (1..10), for grid or table5')
     parser.add_argument('--layout-seeds', help='Comma-separated human-layout seeds (grid only; default: 20261107)')
     parser.add_argument('--rounds', type=int, default=100, help='Paired trials per configuration (default: 100)')
-    parser.add_argument('--workers', type=int, default=1, help='Use 1 for interpretable sequential planning times')
+    parser.add_argument('--workers', default='auto',
+        help='Parallel trials: auto (default, up to 12 available CPUs), or a positive integer; use 1 for isolated planning times')
     parser.add_argument('--seed', type=int, default=20261105, help='First execution seed; disjoint ranges per configuration')
     parser.add_argument('--scenarios', type=int, default=2000)
     parser.add_argument('--episodes', type=int, default=4000)
@@ -47,12 +48,14 @@ def main():
     parser.add_argument('--smoke', action='store_true', help='Fast synthetic wiring test, not paper performance evidence')
     args = parser.parse_args()
     from comparison_workflow.configurations import configuration_details, select_configurations
+    from comparison_workflow.parallelism import worker_count
     try:
         humans = None if args.humans is None else [int(value) for value in args.humans.split(',')]
         maps = None if args.maps is None else [int(value) for value in args.maps.split(',')]
         layout_seeds = None if args.layout_seeds is None else [int(value) for value in args.layout_seeds.split(',')]
         configurations = select_configurations(args.suite, humans,
             map_sizes=maps, layout_seeds=layout_seeds)
+        args.workers = worker_count(args.workers, len(configurations)*args.rounds)
     except ValueError as error:
         parser.error(str(error))
     if args.list_configs:

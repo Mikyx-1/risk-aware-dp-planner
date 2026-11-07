@@ -7,7 +7,7 @@ import unittest
 import numpy as np
 
 from comparison_workflow.paper_baselines import (
-    baseline_availability, run_baseline,
+    baseline_availability, run_baseline, _definitions, _namespace, _source,
 )
 
 
@@ -48,6 +48,19 @@ class AuthorBaselineTests(unittest.TestCase):
                     self.assertEqual(abs(source[0]-target[0])+abs(source[1]-target[1]), 1)
                 self.assertEqual(before_py, random.getstate())
                 self.assert_numpy_state_equal(before_np, np.random.get_state())
+
+    def test_cached_source_code_creates_fresh_classes_and_globals(self):
+        self.require('astar')
+        path = _source('astar')[0]
+        first, second = _namespace(), _namespace()
+        _definitions(path, first)
+        first['AStarAgent'].trial_local_marker = object()
+        first['trial_local_global'] = object()
+        _definitions(path, second)
+        self.assertIsNot(first['AStarAgent'], second['AStarAgent'])
+        self.assertFalse(hasattr(second['AStarAgent'], 'trial_local_marker'))
+        self.assertNotIn('trial_local_global', second)
+        self.assertIs(second['AStarAgent'].a_star_search.__globals__, second)
 
     def test_over_budget_is_an_explicit_unrepaired_result(self):
         self.require('astar')
