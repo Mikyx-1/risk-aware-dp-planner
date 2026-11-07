@@ -1,4 +1,5 @@
 """A comparison checkout must not reach into the original research workspace."""
+import csv
 import json
 import os
 from pathlib import Path
@@ -40,32 +41,33 @@ class CheckoutPortabilityTests(unittest.TestCase):
                 capture_output=True, text=True, timeout=60)
             self.assertEqual(check.returncode, 0, check.stdout+'\n'+check.stderr)
             self.assertTrue(json.loads(check.stdout)['complete'])
-            output = folder/'default_dp'
+            output = folder/'default_dp.csv'
             run = subprocess.run(common+['--smoke', '--no-cache', '--output', str(output)],
                 cwd=checkout, env=env, capture_output=True, text=True, timeout=90)
             self.assertEqual(run.returncode, 0, run.stdout+'\n'+run.stderr)
-            manifest = json.loads((output/'manifest.json').read_text())
-            summary = json.loads((output/'summary.json').read_text())
-            row = json.loads((output/'trials.jsonl').read_text().splitlines()[0])
-            self.assertEqual(set(row['results']), set(METHODS))
-            self.assertTrue(summary['complete'])
-            self.assertTrue(summary['smoke_only'])
-            self.assertFalse(summary['performance_evidence'])
-            self.assertNotIn('research_candidates', json.dumps(manifest))
-            self.assertNotIn(str(ROOT), json.dumps(manifest))
-            self.assertTrue(row['all_paths_selected_before_execution'])
-            self.assertTrue(row['source_evaluator_exact'])
+            with output.open(newline='') as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual({row['method'] for row in rows}, {'DP', 'A*', 'MDP', 'RRT*', 'MPRL'})
+            self.assertTrue(all(row['status'] == 'complete' for row in rows))
+            self.assertTrue(all(row['synthetic_smoke'] == 'True' for row in rows))
+            self.assertNotIn('research_candidates', output.read_text())
+            self.assertNotIn(str(ROOT), output.read_text())
+            self.assertFalse(list(checkout.glob('*.json')))
+            self.assertFalse((folder/'default_dp').exists())
             plugin = checkout/'new_algorithm.py'
             path = [(0,0), (0,1), (1,1), (2,1), (3,1), (3,0)]
             plugin.write_text('def plan(problem, forecasts, rng):\n'
                               f'    return {path!r}\n')
-            custom_output = folder/'custom'
+            custom_output = folder/'custom.csv'
             custom = subprocess.run(common+['--smoke', '--no-cache', '--algorithm',
                 str(plugin)+':plan', '--output', str(custom_output)], cwd=checkout,
                 env=env, capture_output=True, text=True, timeout=90)
             self.assertEqual(custom.returncode, 0, custom.stdout+'\n'+custom.stderr)
-            custom_row = json.loads((custom_output/'trials.jsonl').read_text().splitlines()[0])
-            self.assertEqual(custom_row['paths']['candidate'], [list(p) for p in path])
+            with custom_output.open(newline='') as stream:
+                custom_rows = list(csv.DictReader(stream))
+            custom_row = next(row for row in custom_rows if row['method'] == str(plugin)+':plan')
+            self.assertEqual(float(custom_row['mean_path_steps']), len(path)-1)
+            self.assertTrue(all(row['status'] == 'complete' for row in custom_rows))
             self.assertFalse((checkout/'research_candidates').exists())
             self.assertFalse((checkout/'.comparison_sources').exists())
 

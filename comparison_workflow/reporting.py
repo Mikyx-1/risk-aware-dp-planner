@@ -92,14 +92,22 @@ def write_reports(output: Path, rows: list, manifest: dict) -> dict:
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     config = manifest.get('config', {})
-    counts = [int(k) for k in config.get('humans', sorted({r['humans'] for r in rows}))]
+    named = config.get('configurations')
+    if named is not None:
+        from .configurations import configuration_details
+        groups = [(name, configuration_details(name)) for name in named]
+        if config.get('horizon_override') is not None:
+            groups = [(name, {**details, 'horizon': config['horizon_override']}) for name, details in groups]
+    else:
+        counts = [int(k) for k in config.get('humans', sorted({r['humans'] for r in rows}))]
+        groups = [(str(k), {'humans': k}) for k in counts]
     rounds = int(config.get('rounds', 0))
-    expected = len(counts)*rounds
+    expected = len(groups)*rounds
     coverage = bool(manifest.get('coverage_complete', False))
     issues = []
     if not coverage:
         issues.append('Table 5 baseline source coverage is not complete')
-    identities = [(int(r['humans']), int(r['seed'])) for r in rows]
+    identities = [(r.get('configuration_id') if named is not None else int(r['humans']), int(r['seed'])) for r in rows]
     if len(set(identities)) != len(identities):
         issues.append('Duplicate human-count/seed pairs')
     if len(rows) != expected:
@@ -107,10 +115,13 @@ def write_reports(output: Path, rows: list, manifest: dict) -> dict:
     if manifest.get('run_error'):
         issues.append(str(manifest['run_error']))
     grouped = {}
-    for k in counts:
-        selected = [r for r in rows if int(r['humans']) == k]
+    for key, details in groups:
+        k = details['humans']
+        selected = [r for r in rows if (r.get('configuration_id') == key if named is not None else int(r['humans']) == k)]
         if len(selected) != rounds:
-            issues.append(f'K={k}: expected {rounds} trials, received {len(selected)}')
+            issues.append(f'{key}: expected {rounds} trials, received {len(selected)}')
+        if any(int(row['humans']) != k for row in selected):
+            issues.append(f'{key}: trial human count differs from configuration')
         per_method = {}
         for method in METHODS:
             available = [r['results'][method] for r in selected if method in r.get('results', {})]
@@ -118,7 +129,7 @@ def write_reports(output: Path, rows: list, manifest: dict) -> dict:
                 issues.append(f'K={k}: missing {method} outcome records')
             per_method[method] = {'physical': _group(available, 'physical'),
                                   'source': _group(available, 'source')}
-        grouped[str(k)] = {'humans': k, 'trials': len(selected), 'methods': per_method,
+        grouped[key] = {**details, 'humans': k, 'trials': len(selected), 'methods': per_method,
             'paired_physical': _comparisons(selected, 'physical'),
             'paired_source': _comparisons(selected, 'source')}
     parallel = int(config.get('workers', 1)) > 1
@@ -127,7 +138,7 @@ def write_reports(output: Path, rows: list, manifest: dict) -> dict:
     timing = [
         'Parallel worker timings are diagnostic only; use workers=1 for a sequential implementation comparison.'
             if parallel else 'Sequential workflow timing is implementation-specific; it is not a reproduction of Table 5 hardware measurements.',
-        'MPRL uses a source-equivalent accelerated adapter; MDP retains the recovered original Python implementation.',
+        'MPRL uses a source-equivalent accelerated adapter; MDP uses source-equivalent native training by default, or the original Python learner with --mdp-backend python.',
         'Candidate planning cost includes the recorded shared-forecast allocation and candidate selection; component sums must not be called a direct standalone timer.',
         'Compilation/loading/environment setup policy is recorded in the manifest; wall time does not imply exclusive CPU ownership.',
     ]
@@ -144,8 +155,19 @@ def write_reports(output: Path, rows: list, manifest: dict) -> dict:
         'manifest_sha256': hashlib.sha256(json.dumps(manifest, sort_keys=True, default=str).encode()).hexdigest(),
         'publication_fidelity': 'Recovered authors’ Table 5 implementations; exact final published numerical reproduction is unverified. Archived A* and RRT* use static geometry without the manuscript conflict-cost term.',
     }
+    if named is not None:
+        from .configurations import PAPER_CONFIGURATIONS
+        missing_methods = list(manifest.get('missing_paper_methods', []))
+        summary.update(configurations=grouped,
+            missing_paper_methods=missing_methods,
+            requested_available_methods_complete=not issues,
+            paper_method_coverage_complete=not missing_methods,
+            missing_paper_configurations=sorted(set(PAPER_CONFIGURATIONS)-set(named)),
+            full_paper_reproduction_complete=(not issues and not missing_methods
+                and set(PAPER_CONFIGURATIONS).issubset(named)),
+            dqn_status=manifest.get('dqn_status'))
     (output/'summary.json').write_text(json.dumps(summary, indent=2)+'\n')
-    fields = ['humans', 'method', 'scoring', 'trials', 'mean_conflicts_all_trials',
+    fields = ['configuration_id', 'grid', 'horizon', 'humans', 'method', 'availability', 'scoring', 'trials', 'mean_conflicts_all_trials',
         'mean_conflicts_goal_completed_only', 'collision_free_goal_success', 'goal_completion_rate',
         'no_path', 'over_budget', 'incomplete_path', 'mean_executed_steps', 'mean_source_planned_steps',
         'mean_planning_wall_seconds', 'mean_planning_cpu_seconds',
@@ -158,20 +180,31 @@ def write_reports(output: Path, rows: list, manifest: dict) -> dict:
                 for endpoint in ('physical', 'source'):
                     metrics = entry['methods'][method][endpoint]
                     row = {name: metrics.get(name) for name in fields}
-                    row.update(humans=k, method=method, scoring=endpoint)
+                    row.update(configuration_id=k if named is not None else '',
+                        grid='x'.join(map(str, entry.get('shape', ()))), horizon=entry.get('horizon'),
+                        humans=entry['humans'], method=method, availability='available', scoring=endpoint)
                     row.update(metrics['failure_counts'])
                     writer.writerow(row)
+            if named is not None and (k.startswith('table4_') or 'dqn' in entry.get('comparison_methods', [])) and 'dqn' in summary['missing_paper_methods']:
+                for endpoint in ('physical', 'source'):
+                    writer.writerow({'configuration_id': k, 'grid': 'x'.join(map(str, entry['shape'])),
+                        'horizon': entry['horizon'], 'humans': entry['humans'], 'method': 'dqn',
+                        'availability': 'unavailable_author_implementation', 'scoring': endpoint, 'trials': 0})
     text = ['# Paper comparison workflow', '',
         '**Synthetic wiring smoke—not paper performance evidence.**' if smoke else 'Paper-configuration comparison; numerical Table 5 reproduction is unverified.', '',
-        '**Complete**' if summary['complete'] else '**Incomplete: do not infer a full comparison.**', '',
+        ('**Available-method study complete; full paper coverage incomplete (DQN unavailable).**'
+            if summary['complete'] and summary.get('missing_paper_methods') else
+         '**Complete**' if summary['complete'] else '**Incomplete: do not infer a full comparison.**'), '',
         f"Recorded {len(rows)} of {expected} planned paired trials. Baselines: A*, MDP, RRT and MPRL; one new candidate algorithm.", '',
         '## Physical outcomes', '',
-        '| K | Method | Mean contacts, all trials | Mean contacts, goal-completed only | Collision-free goal success | Goal completion | Planning wall seconds |',
+        '| Configuration | Method | Mean contacts, all trials | Mean contacts, goal-completed only | Collision-free goal success | Goal completion | Planning wall seconds |',
         '|---:|---|---:|---:|---:|---:|---:|']
     for k, entry in grouped.items():
         for method in METHODS:
             m = entry['methods'][method]['physical']
             text.append(f"| {k} | {NAMES[method]} | {_number(m['mean_conflicts_all_trials'])} | {_number(m['mean_conflicts_goal_completed_only'])} | {_percent(m['collision_free_goal_success'])} | {_percent(m['goal_completion_rate'])} | {_number(m['mean_planning_wall_seconds'],6)} |")
+        if named is not None and (k.startswith('table4_') or 'dqn' in entry.get('comparison_methods', [])) and 'dqn' in summary['missing_paper_methods']:
+            text.append(f'| {k} | DQN — author implementation unavailable | — | — | — | — | — |')
     text += ['', 'Failed goal completion remains in success denominators. No-path and over-budget methods are not silently skipped, repaired or awarded successful safety results. The CSV and JSON retain each failure category.', '',
         '## Timing scope', ''] + ['- '+line for line in timing]
     text += ['', '## Paired gains against the new algorithm', '',

@@ -98,15 +98,62 @@ terminal goals, deadlines, forecast reproducibility and the integrated API.
 From a repository checkout, run the current DP or supply a planner function:
 
 ```sh
-python compare.py --smoke
-python compare.py --algorithm my_algorithm.py:plan --rounds 100
+python compare.py --smoke --output smoke.csv
+python compare.py --output results.csv
+python compare.py --algorithm my_algorithm.py:plan --output my_algorithm.csv
 ```
 
-The workflow compares A*, MDP, RRT and MPRL across K=2,4,6,8,10 and writes
-paired CSV/Markdown reports. Pinned author sources are fetched into the ignored
-`.comparison_sources/` cache; baseline code, maps and results are not included
-in this repository. Reusable quality caches avoid repeating expensive baseline
-training. Use `--no-cache --workers 1` for fresh sequential timing measurements.
+The workflow writes one CSV comparing our DP (or a custom planner) against
+recovered A*, MDP, RRT* and released MPRL. Defaults cover all 18 combinations of
+10×10, 20×20 and 40×40 maps with K=1,2,4,6,8,10. Generated human layouts are
+reproducible and nested across K; their seeds and exact positions are saved in
+the CSV. Use `--suite paper` for the original eight published settings, or
+`--maps 20 --humans 6` for a 20×20 experiment with six humans.
+Missing DQN is explicitly marked unavailable. CSV rows include K, map size,
+deadline, quality metrics and measured planning times. Auxiliary experiment
+files are temporary; only the requested CSV is retained.
+
+Pinned author sources are fetched into the ignored `.comparison_sources/`
+cache. Baseline code, maps and results are not included in version control.
+An optional `--baseline-cache PATH` avoids repeated baseline training and
+labels reused timing data as historical. Defaults use fresh sequential timing;
+`--workers 4` runs quality trials in parallel with diagnostic timing labels.
+
+MDP training is accelerated with a source-equivalent C++ kernel, retaining all
+4000 episodes per trial and matching the original Q values, routes and random
+streams. `--mdp-backend python` selects the original Python learner. The CSV
+records the selected backend; compilation is cached outside planning timers.
+
+Visualize a comparison CSV with Matplotlib:
+
+```sh
+python -m pip install matplotlib
+python visualize.py results.csv
+python visualize.py results.csv --output performance.svg
+python visualize.py results.csv --view heatmap --metric success
+python visualize.py results.csv --view comparison --metric success
+python visualize.py results.csv --view gap --metric success
+python visualize.py results.csv --view curves
+```
+
+The default writes only `results_dashboard.png`: success, DP success gaps,
+collision events and planning time in one figure, with metrics in rows,
+map sizes in columns and one shared legend. Planning time uses a logarithmic
+scale. Missing methods remain unavailable.
+Use `--scoring source` for the original evaluator or `--time-scale linear`.
+The heatmap view places map sizes and K on the same panel for each method;
+layout seeds are separated and missing cells remain gray. Select `events`,
+`completion` or `time` with `--metric` to inspect the other measures.
+The comparison view puts all methods on shared axes, with map sizes side by
+side and DP highlighted. The gap view shows DP's advantage over each baseline:
+success/completion differences are in percentage points, events are saved
+events per trial, and time differences are saved seconds. Positive favors DP;
+negative favors the baseline. Matching trial counts and execution seed ranges
+are required for gaps. Separate files such as `results_comparison_success.png`
+and `results_gap_success.png` preserve the overview and heatmap outputs. Layouts
+and deadlines remain separate; gaps are descriptive, without significance tests.
+Use `--view curves` for the earlier overview including goal completion. The
+combined default can also be selected explicitly with `--view dashboard`.
 
 See [the workflow guide](COMPARISON_WORKFLOW.md) and
 [planner interface example](comparison_workflow/example_algorithm.py).

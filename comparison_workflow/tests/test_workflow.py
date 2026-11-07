@@ -1,6 +1,7 @@
 """Fast synthetic contracts for custom planners and fair shared execution."""
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
+import csv
 import json
 import random
 import shutil
@@ -476,7 +477,35 @@ class StudyLifecycleTests(unittest.TestCase):
 
 
 class ActualCliSmokeTests(unittest.TestCase):
-    def test_real_cli_runs_all_author_methods_and_custom_plugin_on_one_shared_tape(self):
+    def test_cli_keeps_one_csv_with_configuration_quality_and_fresh_timing(self):
+        if not shutil.which('g++') or not all(v['available'] for v in coverage().values()):
+            self.skipTest('Compiler or pinned paper sources unavailable')
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            output = directory / 'smoke.csv'
+            command = [sys.executable, str(ROOT / 'compare.py'), '--smoke',
+                       '--no-cache', '--output', str(output)]
+            completed = subprocess.run(command, cwd=ROOT, capture_output=True,
+                                       text=True, timeout=60)
+            self.assertEqual(completed.returncode, 0, completed.stdout + '\n' + completed.stderr)
+            self.assertEqual(list(directory.iterdir()), [output])
+            with output.open(newline='') as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual(len(rows), 5)
+            self.assertEqual({row['method'] for row in rows}, {'DP', 'A*', 'MDP', 'RRT*', 'MPRL'})
+            for row in rows:
+                self.assertEqual((row['K'], row['map_rows'], row['map_cols'], row['horizon']),
+                                 ('2', '3', '4', '8'))
+                self.assertEqual((row['requested_trials'], row['completed_trials']), ('1', '1'))
+                self.assertEqual(row['status'], 'complete')
+                self.assertEqual(row['synthetic_smoke'], 'True')
+                self.assertEqual(row['timing_mode'], 'sequential')
+                self.assertEqual(row['timing_source'], 'fresh')
+                self.assertGreaterEqual(float(row['mean_planning_time_s']), 0.)
+                self.assertGreaterEqual(float(row['mean_physical_events']), 0.)
+                self.assertIn(float(row['physical_success_pct']), (0., 100.))
+
+    def test_custom_plugin_and_forecastless_rng_replay_the_same_execution(self):
         if not shutil.which('g++'):
             self.skipTest('Native compiler is unavailable')
         available = coverage()
@@ -489,10 +518,10 @@ class ActualCliSmokeTests(unittest.TestCase):
             plugin.write_text('def plan(problem, forecasts, rng):\n'
                 f'    return {{"path": {path!r}}}\n')
             output = directory/'smoke'
-            command = [sys.executable, str(ROOT/'compare.py'), '--smoke', '--no-cache',
-                '--algorithm', f'{plugin}:plan', '--output', str(output)]
-            completed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=60)
-            self.assertEqual(completed.returncode, 0, completed.stdout+'\n'+completed.stderr)
+            config = dict(algorithm=f'{plugin}:plan', humans=[2], rounds=1, workers=1,
+                scenarios=16, episodes=30, candidates=16, horizon=8, seed=20261105,
+                smoke=True, baseline_cache=None)
+            run_study(config, output)
             summary = json.loads((output/'summary.json').read_text())
             manifest = json.loads((output/'manifest.json').read_text())
             row = json.loads((output/'trials.jsonl').read_text().splitlines()[0])
@@ -539,10 +568,7 @@ class ActualCliSmokeTests(unittest.TestCase):
                 f'    return {{"path": {path!r}}}\n'
                 'plan.uses_forecasts = False\n')
             second_output = directory/'smoke_no_forecasts'
-            second_command = [sys.executable, str(ROOT/'compare.py'), '--smoke', '--no-cache',
-                '--algorithm', f'{second_plugin}:plan', '--output', str(second_output)]
-            second = subprocess.run(second_command, cwd=ROOT, capture_output=True, text=True, timeout=60)
-            self.assertEqual(second.returncode, 0, second.stdout+'\n'+second.stderr)
+            run_study({**config, 'algorithm': f'{second_plugin}:plan'}, second_output)
             second_row = json.loads((second_output/'trials.jsonl').read_text().splitlines()[0])
             self.assertFalse(second_row['cache_hit'])
             self.assertEqual(row['forecast_sha256'], second_row['forecast_sha256'])
