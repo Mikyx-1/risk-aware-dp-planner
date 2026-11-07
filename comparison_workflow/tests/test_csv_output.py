@@ -1,6 +1,7 @@
 """Configuration, timing and missing-baseline integrity in the single CSV."""
 import copy
 import csv
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -56,6 +57,59 @@ class CsvOutputTests(unittest.TestCase):
             self.assertEqual(row['completed_trials'], '0')
             self.assertEqual(row['mean_physical_events'], '')
             self.assertEqual(row['mean_planning_time_s'], '')
+            self.assertEqual(row['overall_score'], '')
+            self.assertEqual(row['overall_score_status'], 'unavailable')
+
+    def test_score_uses_raw_completed_routes_and_keeps_failure_denominators(self):
+        rows = copy.deepcopy(self.rows)
+        for row in rows:
+            row['shortest_path_steps'] = 18
+        rows[0]['results']['candidate'] = outcome(goal=False, status='no_path')
+        dp = next(row for row in self.export(rows) if row['method'] == 'DP')
+        self.assertEqual(float(dp['mean_completed_path_steps']), 18.)
+        self.assertEqual(float(dp['utility_safe_success']), .5)
+        self.assertEqual(float(dp['utility_completion']), .5)
+        self.assertEqual(float(dp['utility_path_efficiency']), 1.)
+        self.assertAlmostEqual(float(dp['overall_score']), 100 * (.5 * .5 / 3) ** .2)
+        self.assertEqual(dp['overall_score_status'], 'complete')
+        self.assertEqual(float(dp['planning_budget_seconds']), .1)
+        self.assertEqual(set(json.loads(dp['score_weights_json']).values()), {.2})
+
+    def test_missing_geometry_and_incomplete_studies_have_no_scores(self):
+        records = self.export()
+        available = [row for row in records if row['availability'] == 'available']
+        self.assertTrue(all(row['overall_score'] == '' for row in available))
+        self.assertTrue(all(row['overall_score_status'] == 'geometry_unavailable' for row in available))
+        rows = copy.deepcopy(self.rows[:1])
+        rows[0]['shortest_path_steps'] = 18
+        manifest = copy.deepcopy(self.manifest)
+        manifest['status'] = 'failed'
+        records = self.export(rows, manifest)
+        self.assertTrue(all(row['overall_score'] == '' for row in records))
+        self.assertTrue(all(row['overall_score_status'] == 'incomplete'
+                            for row in records if row['availability'] == 'available'))
+
+    def test_inconsistent_geometry_is_rejected(self):
+        rows = copy.deepcopy(self.rows)
+        rows[0]['shortest_path_steps'] = 18
+        rows[1]['shortest_path_steps'] = 20
+        with self.assertRaisesRegex(ValueError, 'Inconsistent shortest-path'):
+            self.export(rows)
+
+    def test_parallel_and_cached_scores_keep_provenance_labels(self):
+        rows = copy.deepcopy(self.rows)
+        for row in rows:
+            row['shortest_path_steps'] = 18
+        manifest = copy.deepcopy(self.manifest)
+        manifest['config']['workers'] = 2
+        records = self.export(rows, manifest)
+        self.assertTrue(all(row['overall_score_status'] == 'parallel_diagnostic'
+                            for row in records if row['availability'] == 'available'))
+        for row in rows:
+            row['cache_hit'] = True
+        records = self.export(rows, manifest)
+        self.assertEqual(next(row for row in records if row['method'] == 'A*')['overall_score_status'],
+                         'parallel_and_cached')
 
     def test_failure_remains_in_success_denominator_and_timing_is_honest(self):
         rows = copy.deepcopy(self.rows)

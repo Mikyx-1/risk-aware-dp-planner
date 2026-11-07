@@ -126,6 +126,7 @@ def _trial_cache(problem, seed, config, base):
 
 
 def _record(problem, k, seed, selected, tape, output, forecast_hash, *, cache_hit=False, source_exact=True):
+    from .overall import shortest_path_steps
     _, _, score_path = dependencies()
     results, paths = {}, {}
     for method in METHODS:
@@ -141,6 +142,7 @@ def _record(problem, k, seed, selected, tape, output, forecast_hash, *, cache_hi
     np.savez_compressed(cache, positions_by_id=tape.positions_by_id,
         order=tape.order, human_ids=np.asarray(tape.human_ids, np.int32))
     return {'humans': k, 'seed': seed, 'paths': paths, 'results': results,
+        'shortest_path_steps': shortest_path_steps(problem),
         'forecast_sha256': forecast_hash,
         'actual_forecast_shape': [problem.scenarios, k, problem.horizon+1, 2],
         'all_paths_selected_before_execution': True, 'source_evaluator_exact': source_exact,
@@ -329,7 +331,11 @@ def _write(path, value):
 def run_study(config, output, *, trial_runner=None, availability=None):
     """Freeze a study; a real implementation error leaves an incomplete manifest."""
     from .reporting import write_reports
+    from .overall import ScoreSettings
     config = dict(config)
+    metric = ScoreSettings.from_config(config)
+    config['score_weights'] = dict(metric.weights)
+    config['planning_budget_seconds'] = metric.planning_budget_seconds
     config.setdefault('algorithm', 'dp')
     config.setdefault('workers', 1)
     config.setdefault('rounds', 100)
@@ -399,6 +405,7 @@ def run_study(config, output, *, trial_runner=None, availability=None):
         base, _, _ = dependencies()
         sources.update(base.implementation_hashes(config.get('baseline_source_dir')))
     manifest = {'status': 'running', 'coverage_complete': True, 'coverage': available,
+        'overall_metric': metric.to_dict(),
         'methods': list(METHODS), 'config': config, 'source_sha256': sources,
         'protocol': 'All Table 5 methods plus candidate; common source-carryover human future generated only after all routes are selected',
         'timing_scope': 'Warm implementation-specific planning. Candidate cost allocates common forecast time plus its selection; parallel times diagnostic. Preparation/compilation/import and tape scoring excluded.',

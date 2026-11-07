@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write one performance CSV over map-size × human-count configurations.
+"""Write performance and overall-score CSVs for map × human configurations.
 
 Runs recovered A*, MDP, RRT and released MPRL. Missing author DQN is explicitly
 marked unavailable; generated grid layouts extend the original paper settings.
@@ -41,6 +41,10 @@ def main():
         help='Optional baseline cache; reused timings are labeled historical in the CSV')
     parser.add_argument('--no-cache', action='store_true', help='Recompute all baselines for fresh timing measurements')
     parser.add_argument('--output', type=Path, help='Output .csv file; existing files are never overwritten')
+    parser.add_argument('--score-weights',
+        help='Five comma-separated weights: safe success, completion, collision avoidance, path efficiency, planning efficiency (default: 0.2 each)')
+    parser.add_argument('--planning-budget-seconds', type=float, default=.1,
+        help='Runtime normalization budget for the overall metric (default: 0.1 seconds)')
     parser.add_argument('--check', action='store_true', help='Check all Table 5 sources without running planners')
     parser.add_argument('--list-configs', action='store_true', help='Print selected map/K/deadline settings and exit')
     parser.add_argument('--fetch-baselines', action='store_true', help='Download and verify pinned author sources, then exit')
@@ -48,6 +52,7 @@ def main():
     parser.add_argument('--smoke', action='store_true', help='Fast synthetic wiring test, not paper performance evidence')
     args = parser.parse_args()
     from comparison_workflow.configurations import configuration_details, select_configurations
+    from comparison_workflow.overall import CRITERIA, ScoreSettings
     from comparison_workflow.parallelism import worker_count
     try:
         humans = None if args.humans is None else [int(value) for value in args.humans.split(',')]
@@ -56,6 +61,15 @@ def main():
         configurations = select_configurations(args.suite, humans,
             map_sizes=maps, layout_seeds=layout_seeds)
         args.workers = worker_count(args.workers, len(configurations)*args.rounds)
+        weights = None
+        if args.score_weights is not None:
+            values = [float(value) for value in args.score_weights.split(',')]
+            if len(values) != len(CRITERIA):
+                raise ValueError('--score-weights requires exactly five weights')
+            weights = dict(zip(CRITERIA, values))
+        scoring = ScoreSettings(weights=weights,
+                                planning_budget_seconds=args.planning_budget_seconds)
+        args.score_weights = dict(scoring.weights)
     except ValueError as error:
         parser.error(str(error))
     if args.list_configs:
@@ -119,6 +133,8 @@ def main():
             print(note, file=sys.stderr)
         return 1
     print(f"CSV: {result['csv']}")
+    print(f"Overall scores: {result['overall_csv']}")
+    print(f"Metric settings: {result['metric_json']}")
     return 0
 
 

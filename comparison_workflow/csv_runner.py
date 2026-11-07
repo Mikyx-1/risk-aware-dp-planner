@@ -1,14 +1,16 @@
-"""Keep experiment working files temporary and retain one comparison CSV."""
+"""Keep working files temporary and retain comparison scores and settings."""
+import csv
 import json
 from pathlib import Path
 import tempfile
 
 from .csv_output import write_comparison_csv
 from .engine import run_study
+from .overall import ScoreSettings, summarize_methods
 
 
 def run_csv_study(config, output, *, trial_runner=None, availability=None):
-    """Run the checked comparison engine with a single persistent result file.
+    """Run the checked engine and export measurements, summary and metric settings.
 
     Explicit baseline caches may persist separately. Raw trials, tapes, JSON
     and Markdown used by the engine exist only during this function call.
@@ -17,8 +19,12 @@ def run_csv_study(config, output, *, trial_runner=None, availability=None):
     output = Path(output).expanduser().resolve()
     if output.suffix.lower() != '.csv':
         raise ValueError('--output must name a .csv file')
-    if output.exists():
-        raise FileExistsError(f'Refusing to overwrite results: {output}')
+    overall_output = output.with_name(output.stem + '_overall.csv')
+    metric_output = output.with_name(output.stem + '_metric.json')
+    for target in (output, overall_output, metric_output):
+        if target.exists():
+            raise FileExistsError(f'Refusing to overwrite results: {target}')
+    ScoreSettings.from_config(config)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='planner_comparison_') as directory:
         study = Path(directory)/'study'
@@ -37,5 +43,21 @@ def run_csv_study(config, output, *, trial_runner=None, availability=None):
             raise
         manifest = json.loads((study/'manifest.json').read_text())
         rows = [json.loads(line) for line in (study/'trials.jsonl').read_text().splitlines()]
-        write_comparison_csv(output, rows, manifest)
-    return {**result, 'csv': str(output)}
+        records = write_comparison_csv(output, rows, manifest)
+        settings = ScoreSettings.from_config(manifest.get('config', {}))
+        summaries = summarize_methods(records, settings)
+        with overall_output.open('x', newline='', encoding='utf-8') as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(summaries[0]))
+            writer.writeheader()
+            writer.writerows(summaries)
+        metadata = {**settings.to_dict(),
+            'aggregation': 'equal_configuration_mean',
+            'configuration_ids': list(dict.fromkeys(row['configuration_id'] for row in records)),
+            'config': manifest.get('config', {}),
+            'source_sha256': manifest.get('source_sha256', {}),
+            'score_statuses': sorted({row['overall_score_status'] for row in records})}
+        with metric_output.open('x', encoding='utf-8') as stream:
+            json.dump(metadata, stream, indent=2, default=str)
+            stream.write('\n')
+    return {**result, 'csv': str(output), 'overall_csv': str(overall_output),
+            'metric_json': str(metric_output)}

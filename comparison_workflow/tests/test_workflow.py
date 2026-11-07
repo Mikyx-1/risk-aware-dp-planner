@@ -477,7 +477,7 @@ class StudyLifecycleTests(unittest.TestCase):
 
 
 class ActualCliSmokeTests(unittest.TestCase):
-    def test_cli_keeps_one_csv_with_configuration_quality_and_fresh_timing(self):
+    def test_cli_keeps_scores_settings_and_configuration_quality(self):
         if not shutil.which('g++') or not all(v['available'] for v in coverage().values()):
             self.skipTest('Compiler or pinned paper sources unavailable')
         with tempfile.TemporaryDirectory() as temporary:
@@ -488,7 +488,8 @@ class ActualCliSmokeTests(unittest.TestCase):
             completed = subprocess.run(command, cwd=ROOT, capture_output=True,
                                        text=True, timeout=60)
             self.assertEqual(completed.returncode, 0, completed.stdout + '\n' + completed.stderr)
-            self.assertEqual(list(directory.iterdir()), [output])
+            self.assertEqual(set(directory.iterdir()),
+                             {output, directory/'smoke_overall.csv', directory/'smoke_metric.json'})
             with output.open(newline='') as stream:
                 rows = list(csv.DictReader(stream))
             self.assertEqual(len(rows), 5)

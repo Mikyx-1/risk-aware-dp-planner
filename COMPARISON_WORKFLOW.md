@@ -6,8 +6,10 @@ From a repository checkout:
 python compare.py --output results.csv
 ```
 
-The command retains **one CSV file**. Each row describes one planner on one
-map/human configuration. Our DP is compared with recovered author A*, MDP,
+The command retains the requested configuration CSV, a companion
+`<stem>_overall.csv` ranking, and `<stem>_metric.json` scoring settings.
+Each configuration row describes one planner on one map/human configuration.
+Our DP is compared with recovered author A*, MDP,
 RRT* and released MPRL. DQN rows are explicitly marked unavailable because its
 author implementation has not been identified; their measurements remain blank.
 
@@ -43,10 +45,58 @@ planning timers. Compilation, imports, environment setup and execution scoring
 are excluded. Parallel timings are diagnostic. No time is claimed to reproduce
 the paper's hardware measurements.
 
-Existing CSV files are never overwritten. Omitting `--output` creates a
+Existing output files are never overwritten. Omitting `--output` creates a
 `comparison_runs/results_<timestamp>.csv` file. Working trials, tapes, JSON and
-Markdown are temporary and removed after the command. Explicit source and
+Markdown are temporary and removed after the command; the metric settings
+JSON is retained alongside the two CSVs. Explicit source and
 baseline caches may persist separately.
+
+## Overall metric
+
+`comparison_workflow/overall.py` computes a versioned weighted geometric score
+from the raw physical trial outcomes. The five default weights are 0.2 each.
+For each method and configuration, the utilities are:
+
+| Criterion | Utility from 0 to 1 |
+|---|---|
+| Safe success | Fraction of all trials reaching the goal without collisions |
+| Completion | Fraction of all trials reaching the goal |
+| Collision avoidance | `1 / (1 + mean physical collision events)` |
+| Path efficiency | Static shortest-path steps / mean steps of goal-completed routes |
+| Planning efficiency | `1 / (1 + mean planning seconds / budget seconds)` |
+
+The configuration score is `100 * product(utility ** weight)`. The method's
+overall score is the equally weighted mean of its configuration scores.
+Shortest paths use four cardinal moves and the actual obstacles. Unsuccessful
+routes remain in the success/completion denominators and are excluded only
+from the completed-route length mean. No completed routes gives zero path
+efficiency and a zero score. Unavailable methods and incomplete studies have
+blank scores. Every configuration CSV retains the component utilities,
+completed-route length, metric version, weights, runtime budget, and score status.
+
+The default runtime budget is 0.1 seconds, a normalization reference rather than
+a planner timeout. To change it or the weights, use:
+
+```sh
+python compare.py --workers 1 --planning-budget-seconds 0.1 \
+    --score-weights 0.2,0.2,0.2,0.2,0.2 --output previous.csv
+python compare.py --workers 1 --planning-budget-seconds 0.1 \
+    --score-weights 0.2,0.2,0.2,0.2,0.2 \
+    --algorithm my_algorithm.py:plan --output new.csv
+```
+
+Weights follow the table order and must be positive, finite and sum to one.
+Compare `previous_overall.csv` and `new_overall.csv` using the same
+configurations, seed ranges, planning settings, weights and runtime budget.
+The companion metric JSON records the profile; the engine manifest also freezes
+it with the algorithm source hashes. A changed formula requires a new metric
+version. Scores depend on the chosen trade-offs, and safe success overlaps
+completion and collision avoidance, so retain the raw metrics alongside rankings.
+
+Use fresh `--workers 1` runs for timing-based comparisons. Parallel, cached and
+synthetic smoke scores remain explicitly labeled; their rankings describe those
+measurements. This integration calculates all components from the same run;
+the earlier analysis combined a full quality run with a separate timing pilot.
 
 ## Select settings
 
