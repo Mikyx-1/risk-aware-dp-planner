@@ -122,7 +122,7 @@ class GridCsvIntegrationTests(unittest.TestCase):
         for index, name in enumerate(names):
             selected = [row for row in rows if row['configuration_id'] == name]
             self.assertEqual({row['method'] for row in selected},
-                             {'DP', 'MPRL', 'MDP', 'A*', 'RRT*', 'DQN'})
+                             {'DP', 'MPRL (repaired)', 'MDP', 'A*', 'RRT*', 'DQN'})
             problem = resolve_configuration(name, self.config(names))
             for row in selected:
                 self.assertEqual(row['benchmark_suite'], 'grid')

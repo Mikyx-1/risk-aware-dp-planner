@@ -151,6 +151,14 @@ def call_planner(planner, problem, forecasts, seed):
             'selection_cpu_seconds': cpu}
 
 
+def prepare_default_planner():
+    """Import and prepare the optional DP backend before benchmark timing."""
+    root = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(root/'src'))
+    from risk_aware_dp._sparse import load_kernel
+    return load_kernel()  # None keeps the dense reference fallback available.
+
+
 def default_planner(problem, forecasts, rng):
     """The current shipped improvement; replace with any callable of this shape."""
     root = Path(__file__).resolve().parents[1]
@@ -158,3 +166,8 @@ def default_planner(problem, forecasts, rng):
     from risk_aware_dp import time_expanded_plan
     return time_expanded_plan(forecasts, problem.start, problem.goal, problem.shape,
         allowed_states=problem.allowed_states, allow_wait=False, horizon=problem.horizon)
+
+
+default_planner.comparison_files = tuple(
+    Path(__file__).resolve().parents[1]/'src'/'risk_aware_dp'/name
+    for name in ('_sparse.py', 'sparse_kernel.cpp'))

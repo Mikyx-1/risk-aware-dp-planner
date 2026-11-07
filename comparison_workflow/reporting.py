@@ -15,6 +15,13 @@ NAMES = {'candidate': 'New algorithm', 'astar': 'Authors’ recovered A*',
 STATUSES = {'planned', 'no_path', 'over_budget', 'incomplete_path'}
 
 
+def method_names(config):
+    names = dict(NAMES)
+    if config.get('mprl_variant', 'released') == 'repaired':
+        names['mprl'] = 'MPRL (repaired)'
+    return names
+
+
 def _mean(values):
     return float(statistics.mean(values)) if values else None
 
@@ -92,6 +99,8 @@ def write_reports(output: Path, rows: list, manifest: dict) -> dict:
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     config = manifest.get('config', {})
+    names = method_names(config)
+    repaired = config.get('mprl_variant', 'released') == 'repaired'
     named = config.get('configurations')
     if named is not None:
         from .configurations import configuration_details
@@ -138,13 +147,16 @@ def write_reports(output: Path, rows: list, manifest: dict) -> dict:
     timing = [
         'Parallel worker timings are diagnostic only; use workers=1 for a sequential implementation comparison.'
             if parallel else 'Sequential workflow timing is implementation-specific; it is not a reproduction of Table 5 hardware measurements.',
-        'MPRL uses a source-equivalent accelerated adapter; MDP uses source-equivalent native training by default, or the original Python learner with --mdp-backend python.',
+        ('MPRL (repaired) includes generator repairs, legal-action cache setup and human simulator setup in planning time. Shared forecast allocation includes human simulator setup. It is not source-equivalent; forecasting and execution use independent private RNG streams.' if repaired else
+         'Released MPRL uses a source-equivalent accelerated adapter and the original RNG carryover.') + ' MDP uses source-equivalent native training by default, or the original Python learner with --mdp-backend python.',
         'Candidate planning cost includes the recorded shared-forecast allocation and candidate selection; component sums must not be called a direct standalone timer.',
         'Compilation/loading/environment setup policy is recorded in the manifest; wall time does not imply exclusive CPU ownership.',
     ]
     if cached:
         timing.append('Baseline costs and any shared-forecast cost allocation came from a prior quality-cache run and are not fresh timing measurements. Candidate selection is fresh; use --no-cache to measure all baselines again.')
     summary = {'complete': not issues, 'coverage_complete': coverage, 'methods': list(METHODS),
+        'mprl_variant': config.get('mprl_variant', 'released'),
+        'world_protocol': manifest.get('world_protocol'),
         'trials': len(rows), 'expected_trials': expected, 'issues': issues, 'counts': grouped,
         'smoke_only': smoke, 'performance_evidence': not issues and not smoke,
         'primary_scoring': 'Stable-human-ID physical vertex/head-on contact counts and collision-free goal success',
@@ -155,6 +167,8 @@ def write_reports(output: Path, rows: list, manifest: dict) -> dict:
         'manifest_sha256': hashlib.sha256(json.dumps(manifest, sort_keys=True, default=str).encode()).hexdigest(),
         'publication_fidelity': 'Recovered authors’ Table 5 implementations; exact final published numerical reproduction is unverified. Archived A* and RRT* use static geometry without the manuscript conflict-cost term.',
     }
+    if repaired:
+        summary['publication_fidelity'] = ('MPRL (repaired) is a modified baseline and uses an independent-world RNG protocol. Its studies are not paired with released-source studies. Exact published numeric reproduction is not claimed. Archived A* and RRT* use static geometry without the manuscript conflict-cost term.')
     if named is not None:
         from .configurations import PAPER_CONFIGURATIONS
         missing_methods = list(manifest.get('missing_paper_methods', []))
@@ -164,7 +178,7 @@ def write_reports(output: Path, rows: list, manifest: dict) -> dict:
             paper_method_coverage_complete=not missing_methods,
             missing_paper_configurations=sorted(set(PAPER_CONFIGURATIONS)-set(named)),
             full_paper_reproduction_complete=(not issues and not missing_methods
-                and set(PAPER_CONFIGURATIONS).issubset(named)),
+                and not repaired and set(PAPER_CONFIGURATIONS).issubset(named)),
             dqn_status=manifest.get('dqn_status'))
     (output/'summary.json').write_text(json.dumps(summary, indent=2)+'\n')
     fields = ['configuration_id', 'grid', 'horizon', 'humans', 'method', 'availability', 'scoring', 'trials', 'mean_conflicts_all_trials',
@@ -202,7 +216,7 @@ def write_reports(output: Path, rows: list, manifest: dict) -> dict:
     for k, entry in grouped.items():
         for method in METHODS:
             m = entry['methods'][method]['physical']
-            text.append(f"| {k} | {NAMES[method]} | {_number(m['mean_conflicts_all_trials'])} | {_number(m['mean_conflicts_goal_completed_only'])} | {_percent(m['collision_free_goal_success'])} | {_percent(m['goal_completion_rate'])} | {_number(m['mean_planning_wall_seconds'],6)} |")
+            text.append(f"| {k} | {names[method]} | {_number(m['mean_conflicts_all_trials'])} | {_number(m['mean_conflicts_goal_completed_only'])} | {_percent(m['collision_free_goal_success'])} | {_percent(m['goal_completion_rate'])} | {_number(m['mean_planning_wall_seconds'],6)} |")
         if named is not None and (k.startswith('table4_') or 'dqn' in entry.get('comparison_methods', [])) and 'dqn' in summary['missing_paper_methods']:
             text.append(f'| {k} | DQN — author implementation unavailable | — | — | — | — | — |')
     text += ['', 'Failed goal completion remains in success denominators. No-path and over-budget methods are not silently skipped, repaired or awarded successful safety results. The CSV and JSON retain each failure category.', '',
@@ -215,7 +229,7 @@ def write_reports(output: Path, rows: list, manifest: dict) -> dict:
         for baseline, comparison in entry['paired_physical'].items():
             c = comparison['baseline_minus_candidate_mean_conflicts']
             s = comparison['candidate_minus_baseline_success']
-            text.append(f"| {k} | {NAMES[baseline]} | {_number(c['mean'])} ({_number(c['standard_error'])}) | {_number(s['mean'])} ({_number(s['standard_error'])}) |")
+            text.append(f"| {k} | {names[baseline]} | {_number(c['mean'])} ({_number(c['standard_error'])}) | {_number(s['mean'])} ({_number(s['standard_error'])}) |")
     text += ['', '## Provenance and limits', '', summary['publication_fidelity'], '',
         'All routes are fixed before the common execution future is generated. Source-evaluator scores are separate CSV/JSON endpoints. This report does not replace unavailable final-paper code or assert that published table values have been reproduced.', '',
         'Full records: [summary](summary.json), [CSV](results.csv), and the run manifest/raw outcomes saved by the workflow.', '']

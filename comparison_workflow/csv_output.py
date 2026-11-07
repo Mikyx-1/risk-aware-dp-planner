@@ -15,7 +15,7 @@ FIELDNAMES = (
     'configuration_id', 'paper_table', 'benchmark_suite', 'paper_configuration',
     'human_layout', 'layout_seed', 'human_starts_json', 'human_goals_json',
     'K', 'map_rows', 'map_cols', 'horizon',
-    'method', 'mdp_backend', 'availability', 'status', 'study_status', 'synthetic_smoke',
+    'method', 'mprl_variant', 'world_protocol', 'mdp_backend', 'availability', 'status', 'study_status', 'synthetic_smoke',
     'requested_trials', 'completed_trials',
     'mean_physical_events', 'mean_physical_events_goal_completed_only',
     'physical_success_pct', 'mean_source_events', 'source_success_pct',
@@ -24,6 +24,7 @@ FIELDNAMES = (
     'mean_selection_time_s', 'mean_shared_forecast_time_s',
     'timing_mode', 'timing_source', 'timing_scope',
     'no_path_trials', 'over_budget_trials', 'incomplete_path_trials',
+    'no_complete_candidate_trials', 'mprl_repair_diagnostics_json',
     'episodes', 'forecast_scenarios', 'candidate_limit', 'first_seed', 'last_seed',
     'shortest_path_steps', 'mean_completed_path_steps',
     *(f'utility_{criterion}' for criterion in CRITERIA),
@@ -183,6 +184,8 @@ def write_comparison_csv(target, rows, manifest) -> list[dict]:
                                  if 'human_goals' in details else ''),
             'K': k, 'map_rows': details['shape'][0], 'map_cols': details['shape'][1],
             'horizon': details['horizon'], 'requested_trials': rounds,
+            'mprl_variant': config.get('mprl_variant', 'released'),
+            'world_protocol': manifest.get('world_protocol', ''),
             'synthetic_smoke': bool(config.get('smoke', False)),
             'study_status': 'complete' if global_complete else 'incomplete',
             'episodes': config.get('episodes', 4000),
@@ -202,8 +205,12 @@ def write_comparison_csv(target, rows, manifest) -> list[dict]:
                                      'shared_forecast_wall_seconds' in result)) for result in results)
             scope = ('shared_forecast_allocation_plus_selection' if uses_forecasts
                      else 'candidate_selection_only') if method == 'candidate' else 'direct_planning_excludes_preparation'
+            if method == 'mprl' and config.get('mprl_variant') == 'repaired':
+                scope = 'learner_setup_plus_simulator_setup_plus_source_planning'
             record = {
-                **common, 'method': candidate_name if method == 'candidate' else NAMES[method],
+                **common, 'method': (candidate_name if method == 'candidate' else
+                    'MPRL (repaired)' if method == 'mprl' and config.get('mprl_variant') == 'repaired'
+                    else NAMES[method]),
                 'mdp_backend': config.get('mdp_backend', 'native') if method == 'mdp' else '',
                 'availability': 'available',
                 'status': 'complete' if global_complete and seeds_valid and len(results) == rounds else 'incomplete',
@@ -227,6 +234,19 @@ def write_comparison_csv(target, rows, manifest) -> list[dict]:
                 'over_budget_trials': physical['failure_counts']['over_budget'],
                 'incomplete_path_trials': physical['failure_counts']['incomplete_path'],
             }
+            record['no_complete_candidate_trials'] = sum(bool(
+                result.get('provenance', {}).get('no_complete_candidate')) for result in results)
+            diagnostics = [result.get('provenance', {}).get('repair_diagnostics', {})
+                           for result in results]
+            aggregate = {}
+            for key in sorted({key for value in diagnostics for key in value}):
+                values = [float(value[key]) for value in diagnostics if key in value]
+                if any(not math.isfinite(value) or value < 0 for value in values):
+                    raise ValueError('Invalid repaired-MPRL diagnostic count')
+                aggregate[key] = {'trials': len(values), 'sum': sum(values),
+                    'min': min(values), 'mean': statistics.mean(values), 'max': max(values)}
+            record['mprl_repair_diagnostics_json'] = json.dumps(aggregate,
+                sort_keys=True, separators=(',', ':'))
             record['overall_score_status'] = _score_status(record, config)
             if record['status'] == 'complete' and shortest is None:
                 record['overall_score_status'] = 'geometry_unavailable'

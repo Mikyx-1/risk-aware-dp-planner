@@ -54,6 +54,8 @@ def run_csv_study(config, output, *, trial_runner=None, availability=None):
             'aggregation': 'equal_configuration_mean',
             'configuration_ids': list(dict.fromkeys(row['configuration_id'] for row in records)),
             'config': manifest.get('config', {}),
+            'mprl': manifest.get('mprl', {}),
+            'world_protocol': manifest.get('world_protocol'),
             'source_sha256': manifest.get('source_sha256', {}),
             'score_statuses': sorted({row['overall_score_status'] for row in records})}
         with metric_output.open('x', encoding='utf-8') as stream:

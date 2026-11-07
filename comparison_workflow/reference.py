@@ -28,6 +28,18 @@ SOURCE_DIR = None
 MPRL_ROLES = ('mprl_environment', 'mprl_agent', 'mprl_paths', 'mprl_main')
 
 
+def mprl_metadata(variant='released'):
+    """Keep algorithm identity separate from verified upstream source identity."""
+    if variant not in ('released', 'repaired'):
+        raise ValueError('MPRL variant must be released or repaired')
+    repaired = variant == 'repaired'
+    return {'variant': variant, 'label': 'MPRL (repaired)' if repaired else 'MPRL',
+        'source_equivalent': not repaired,
+        'world_protocol': ('independent_rng_source_carryover_v1' if repaired
+                           else 'released_source_rng_carryover_v1'),
+        'numeric_paper_reproduction_claim': False}
+
+
 @lru_cache(maxsize=32)
 def _compiled_definitions(filename, contents):
     tree=ast.parse(contents, filename=filename)
@@ -78,14 +90,21 @@ def read_map(source_dir=None):
         coordinate(map_block, 'dimensions'), obstacles)
 
 
-def initialize(mode='workflow', source_dir=None):
-    """Install only source-equivalent speed adapters and timing observers."""
+def initialize(mode='workflow', source_dir=None, *, mprl_variant='released',
+               problem=None, context=None):
+    """Load pinned definitions, then install the explicitly selected variant."""
     global SOURCE, CONFIG, MAP, ACCEL, MODE, SOURCE_DIR
+    metadata = mprl_metadata(mprl_variant)
     MODE, SOURCE_DIR = mode, source_dir
     SOURCE = load_definitions(source_dir)
     SOURCE['time'] = time
     CONFIG = MAP = None  # The engine supplies the selected public problem.
     ACCEL = AcceleratedSource(SOURCE)
+    if not metadata['source_equivalent']:
+        if problem is None or context is None:
+            raise ValueError('Repaired MPRL requires a problem and trial context')
+        from .mprl_repaired import install
+        install(SOURCE, problem, context)
     generator = SOURCE['MultiPathGenerator']
     generate = generator.generate_paths
 

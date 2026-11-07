@@ -121,6 +121,15 @@ def plan_from_counts(counts, start, goal, allowed_states=None, allow_wait=False,
     return {'path': path, 'forecast_expected_conflicts': best_count / counts.n_scenarios, 'forecast_total_conflicts': best_count, 'steps': best_time, 'allow_wait': bool(allow_wait), 'histogram_seconds': counts.build_seconds, 'dp_seconds': time.perf_counter() - before}
 
 def time_expanded_plan(scenarios, start, goal, shape, allowed_states=None, allow_wait=False, horizon=None):
+    if not allow_wait:
+        from ._sparse import sparse_plan
+        # Materialize iterables once because an unavailable optional backend
+        # falls back to the dense implementation after validating the input.
+        if allowed_states is not None:
+            allowed_states = tuple(allowed_states)
+        result = sparse_plan(scenarios, start, goal, shape, allowed_states, horizon)
+        if result is not None:
+            return result
     counts = forecast_counts(scenarios, shape)
     return plan_from_counts(counts, start, goal, allowed_states, allow_wait, horizon)
 
