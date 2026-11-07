@@ -103,21 +103,31 @@ python compare.py --output results.csv
 python compare.py --algorithm my_algorithm.py:plan --output my_algorithm.csv
 ```
 
-The workflow writes one CSV comparing our DP (or a custom planner) against
+The workflow writes a configuration CSV comparing our DP (or a custom planner) against
 recovered A*, MDP, RRT* and released MPRL. Defaults cover all 18 combinations of
 10×10, 20×20 and 40×40 maps with K=1,2,4,6,8,10. Generated human layouts are
 reproducible and nested across K; their seeds and exact positions are saved in
 the CSV. Use `--suite paper` for the original eight published settings, or
 `--maps 20 --humans 6` for a 20×20 experiment with six humans.
 Missing DQN is explicitly marked unavailable. CSV rows include K, map size,
-deadline, quality metrics and measured planning times. Auxiliary experiment
-files are temporary; only the requested CSV is retained.
+deadline, quality metrics, measured planning times and an overall score.
+The score uses five equally weighted criteria: safe success, completion,
+collision avoidance, completed-route efficiency and planning efficiency.
+Each run also retains `<stem>_overall.csv` with the method ranking and
+`<stem>_metric.json` with the weights, runtime budget and metric version.
+Auxiliary trial files remain temporary.
 
 Pinned author sources are fetched into the ignored `.comparison_sources/`
 cache. Baseline code, maps and results are not included in version control.
 An optional `--baseline-cache PATH` avoids repeated baseline training and
-labels reused timing data as historical. Defaults use fresh sequential timing;
-`--workers 4` runs quality trials in parallel with diagnostic timing labels.
+labels reused timing data as historical. Defaults run fresh trials in parallel
+on up to twelve available CPUs (`--workers auto`). Parallel timing columns are
+labeled diagnostic; use `--workers 1` for isolated sequential planning times.
+
+Use `--planning-budget-seconds 0.1` to set the overall score's runtime reference,
+or `--score-weights 0.2,0.2,0.2,0.2,0.2` to specify its five weights.
+Previous and new algorithms should use identical benchmark and scoring settings;
+see the [overall metric instructions](COMPARISON_WORKFLOW.md#overall-metric).
 
 MDP training is accelerated with a source-equivalent C++ kernel, retaining all
 4000 episodes per trial and matching the original Q values, routes and random

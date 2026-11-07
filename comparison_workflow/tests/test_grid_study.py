@@ -111,7 +111,9 @@ class GridCsvIntegrationTests(unittest.TestCase):
             result = self.run_csv(names, output)
             with output.open(newline='') as stream:
                 rows = list(csv.DictReader(stream))
-            self.assertEqual(list(Path(temporary).iterdir()), [output])
+            self.assertEqual(set(Path(temporary).iterdir()),
+                             {output, output.with_name('grid_overall.csv'),
+                              output.with_name('grid_metric.json')})
         self.assertTrue(result['complete'])
         self.assertEqual(result['trials'], 18)
         self.assertEqual(len(rows), 108)

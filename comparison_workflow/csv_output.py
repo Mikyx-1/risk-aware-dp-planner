@@ -8,6 +8,7 @@ from pathlib import Path
 import statistics
 
 from .reporting import METHODS, _group
+from .overall import CRITERIA, ScoreSettings, score_configuration
 
 
 FIELDNAMES = (
@@ -24,6 +25,10 @@ FIELDNAMES = (
     'timing_mode', 'timing_source', 'timing_scope',
     'no_path_trials', 'over_budget_trials', 'incomplete_path_trials',
     'episodes', 'forecast_scenarios', 'candidate_limit', 'first_seed', 'last_seed',
+    'shortest_path_steps', 'mean_completed_path_steps',
+    *(f'utility_{criterion}' for criterion in CRITERIA),
+    'overall_score', 'overall_score_status', 'metric_version',
+    'score_weights_json', 'planning_budget_seconds',
 )
 NAMES = {'astar': 'A*', 'mdp': 'MDP', 'rrt': 'RRT*', 'mprl': 'MPRL', 'dqn': 'DQN'}
 
@@ -77,7 +82,30 @@ def _reward(results, endpoint):
     return statistics.mean(values) if values else None
 
 
-def write_comparison_csv(target, rows, manifest) -> None:
+def _shortest_path(selected):
+    """Use measured problem geometry, never infer it from a chosen route."""
+    values = [row.get('shortest_path_steps') for row in selected]
+    present = {value for value in values if value is not None}
+    if len(present) > 1:
+        raise ValueError('Inconsistent shortest-path geometry in a configuration')
+    return next(iter(present)) if values and all(value is not None for value in values) else None
+
+
+def _score_status(record, config):
+    if record['status'] != 'complete':
+        return 'incomplete'
+    if config.get('smoke'):
+        return 'synthetic_smoke'
+    parallel = record['timing_mode'] == 'parallel_diagnostic'
+    cached = record['timing_source'] != 'fresh'
+    if parallel and cached:
+        return 'parallel_and_cached'
+    if parallel:
+        return 'parallel_diagnostic'
+    return 'cached_timing' if cached else 'complete'
+
+
+def write_comparison_csv(target, rows, manifest) -> list[dict]:
     """Write a single CSV, refusing to overwrite an existing destination.
 
     Fractions are converted to explicitly named percentage columns. Original
@@ -87,6 +115,7 @@ def write_comparison_csv(target, rows, manifest) -> None:
     created by this function.
     """
     config = manifest.get('config', {})
+    settings = ScoreSettings.from_config(config)
     rows = list(rows)
     named = config.get('configurations')
     if named is not None:
@@ -130,6 +159,7 @@ def write_comparison_csv(target, rows, manifest) -> None:
         selected = [row for row in rows if (row.get('configuration_id') == name
                     if named is not None else row.get('humans') == k)]
         details = _details(name, k, config, manifest, selected)
+        shortest = _shortest_path(selected)
         k = details['humans']
         if any(row.get('humans') != k for row in selected):
             raise ValueError(f'Human count differs from configuration {details["id"]}')
@@ -159,6 +189,9 @@ def write_comparison_csv(target, rows, manifest) -> None:
             'forecast_scenarios': config.get('scenarios', 2000),
             'candidate_limit': config.get('candidates', 2000),
             'first_seed': first_seed, 'last_seed': last_seed,
+            'metric_version': settings.metric_version,
+            'score_weights_json': settings.weights_json,
+            'planning_budget_seconds': settings.planning_budget_seconds,
         }
         for method in METHODS:
             available = [row for row in selected if method in row.get('results', {})]
@@ -194,13 +227,23 @@ def write_comparison_csv(target, rows, manifest) -> None:
                 'over_budget_trials': physical['failure_counts']['over_budget'],
                 'incomplete_path_trials': physical['failure_counts']['incomplete_path'],
             }
+            record['overall_score_status'] = _score_status(record, config)
+            if record['status'] == 'complete' and shortest is None:
+                record['overall_score_status'] = 'geometry_unavailable'
+            elif record['status'] == 'complete':
+                scored = score_configuration(results, shortest, settings)
+                record.update({key: scored[key] for key in
+                    ('overall_score', 'shortest_path_steps', 'mean_completed_path_steps')})
+                record.update({f'utility_{criterion}': scored[criterion] for criterion in CRITERIA})
             records.append(record)
         if (details.get('paper_table') == 4 or 'dqn' in details.get('comparison_methods', [])) and not any('dqn' in row.get('results', {}) for row in selected):
             records.append({**common, 'method': 'DQN',
                             'availability': 'author_implementation_unavailable',
-                            'status': 'unavailable', 'completed_trials': 0})
+                            'status': 'unavailable', 'completed_trials': 0,
+                            'overall_score_status': 'unavailable'})
     target = Path(target)
     with target.open('x', newline='', encoding='utf-8') as stream:
         writer = csv.DictWriter(stream, fieldnames=FIELDNAMES)
         writer.writeheader()
         writer.writerows(records)
+    return records

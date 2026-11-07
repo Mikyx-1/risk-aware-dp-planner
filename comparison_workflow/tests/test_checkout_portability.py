@@ -30,6 +30,7 @@ class CheckoutPortabilityTests(unittest.TestCase):
                 'comparison_runs', 'comparison_cache', '*.egg-info', 'build', 'dist',
                 '*.so', '*.npz', '*.jsonl', '*.csv'))
             shutil.copytree(source_cache, external)
+            existing_json = {path.name for path in checkout.glob('*.json')}
             self.assertFalse((checkout/'research_candidates').exists())
             self.assertFalse((checkout/'.comparison_sources').exists())
             env = os.environ.copy()
@@ -52,7 +53,7 @@ class CheckoutPortabilityTests(unittest.TestCase):
             self.assertTrue(all(row['synthetic_smoke'] == 'True' for row in rows))
             self.assertNotIn('research_candidates', output.read_text())
             self.assertNotIn(str(ROOT), output.read_text())
-            self.assertFalse(list(checkout.glob('*.json')))
+            self.assertEqual({path.name for path in checkout.glob('*.json')}, existing_json)
             self.assertFalse((folder/'default_dp').exists())
             plugin = checkout/'new_algorithm.py'
             path = [(0,0), (0,1), (1,1), (2,1), (3,1), (3,0)]
