@@ -7,10 +7,12 @@ untouched. This is experimental code for the validated map/configuration.
 """
 from collections import defaultdict
 from dataclasses import dataclass
+from types import FunctionType, SimpleNamespace
 
 import numpy as np
 
 from .forecast_literal import forecast_literal
+from .candidate_cache import install_candidate_cache
 from .q_learning_literal import q_learning_literal
 from .sim_fast import geometric_filter
 
@@ -95,6 +97,18 @@ class AcceleratedSource:
     def install(self):
         namespace=self.namespace
         controller=self
+        # The source snapshots candidate dictionaries with deepcopy. Their keys
+        # and action sequences are immutable tuples; metadata dictionaries are
+        # read only throughout generation. Only the outer work queue is cleared
+        # or updated, so an outer copy has exactly the same observable behavior.
+        # Give just this method its own globals to leave every other source
+        # deepcopy (notably simulator/execution copies) unchanged.
+        generator=namespace['MultiPathGenerator']
+        generate=generator.generate_paths
+        generator.generate_paths=FunctionType(generate.__code__,
+            {**generate.__globals__, 'copy': SimpleNamespace(deepcopy=dict.copy)},
+            generate.__name__, generate.__defaults__, generate.__closure__)
+        install_candidate_cache(generator)
         def learn(agent,alpha=.1,gamma=.9,epsilon=.4,start=None,goal=None):
             result=q_learning_literal(agent,alpha,gamma,epsilon,start,goal)
             controller.latest_q=result

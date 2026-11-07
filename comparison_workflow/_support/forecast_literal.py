@@ -48,7 +48,8 @@ def load_kernel():
     function=library.simulate_literal
     i32=np.ctypeslib.ndpointer(dtype=np.int32,flags="C_CONTIGUOUS")
     f64=np.ctypeslib.ndpointer(dtype=np.float64,flags="C_CONTIGUOUS")
-    function.argtypes=([ctypes.c_int]*5+[i32,i32,f64,i32,i32,i32,i32,f64,
+    u32=np.ctypeslib.ndpointer(dtype=np.uint32,flags="C_CONTIGUOUS")
+    function.argtypes=([ctypes.c_int]*5+[i32,i32,f64,i32,i32,i32,i32,u32,
                         ctypes.c_int64,i32,i32,i32,ctypes.POINTER(ctypes.c_int64)])
     function.restype=ctypes.c_int
     function._library=library
@@ -102,9 +103,9 @@ class LiteralSourceForecaster(FastJointHumanForecaster):
         """Sequential source simulate law and RNG, without mutating a source sim.
 
         `rng` can be Python's global random module or a random.Random object.
-        Its state afterward is exactly the state after the consumed source
-        choices; preprocessing generates a maximum-size uniform tape and then
-        rewinds/advances to the actual consumed prefix. NumPy RNG is untouched.
+        Its MT19937 state is transferred to the native kernel, which generates
+        only consumed choices and returns the exact continuation. The Gaussian
+        cache and NumPy RNG are untouched.
         """
         scenarios,steps=int(scenarios),int(steps)
         if scenarios<1 or steps<0:
@@ -124,29 +125,28 @@ class LiteralSourceForecaster(FastJointHumanForecaster):
         back_after=np.empty((scenarios,self.humans),dtype=np.int32)
         uniform_count=scenarios*steps*self.humans
         saved=rng.getstate()
-        draw=rng.random
-        before=time.perf_counter()
-        uniforms=np.fromiter((draw() for _ in range(uniform_count)),dtype=np.float64,count=uniform_count)
-        uniform_seconds=time.perf_counter()-before
+        if (not isinstance(saved,tuple) or len(saved)!=3 or saved[0]!=3
+                or not isinstance(saved[1],tuple) or len(saved[1])!=625
+                or any(not isinstance(v,int) or not 0<=v<=0xffffffff for v in saved[1][:-1])
+                or not isinstance(saved[1][-1],int) or not 0<=saved[1][-1]<=624):
+            raise ValueError("Require Python MT19937 state version 3")
+        mt_state=np.asarray(saved[1],dtype=np.uint32)
         consumed=ctypes.c_int64(0)
         before=time.perf_counter()
         status=function(scenarios,steps,self.humans,self.grid_size,self.width,
                         self.starts,self.goals,factors,self.neighbors,
                         np.ascontiguousarray(self.degree,dtype=np.int32),back,order,
-                        uniforms,uniform_count,cells,orders,back_after,ctypes.byref(consumed))
+                        mt_state,uniform_count,cells,orders,back_after,ctypes.byref(consumed))
         kernel_seconds=time.perf_counter()-before
         if status:
             rng.setstate(saved)
             raise RuntimeError(f"Native source forecast failed, status {status}")
         before=time.perf_counter()
-        if consumed.value!=uniform_count:
-            rng.setstate(saved)
-            for _ in range(consumed.value):
-                draw()
+        rng.setstate((saved[0],tuple(map(int,mt_state)),saved[2]))
         restore_seconds=time.perf_counter()-before
         return LiteralForecastBatch(cells,orders,back_after,self.width,self.height,
                                     self.goals.copy(),tuple(range(self.humans)) if human_ids is None else tuple(human_ids),
-                                    consumed.value,kernel_seconds,uniform_seconds,restore_seconds)
+                                    consumed.value,kernel_seconds,0.,restore_seconds)
 
 
 def forecast_literal(simulator,num_sims=2000,steps=None,*,rng=random):

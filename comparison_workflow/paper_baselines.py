@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 from contextlib import contextmanager
+from functools import lru_cache
 import copy
 from collections import Counter, defaultdict
 import hashlib
@@ -90,12 +91,20 @@ def baseline_availability(source_dir=None):
     return result
 
 
-def _definitions(path, namespace, names=None):
-    tree = ast.parse(path.read_bytes(), filename=str(path))
+@lru_cache(maxsize=32)
+def _compiled_definitions(filename, contents, names):
+    tree = ast.parse(contents, filename=filename)
     tree.body = [node for node in tree.body
                  if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
                  and (names is None or node.name in names)]
-    exec(compile(tree, str(path), 'exec'), namespace)
+    return compile(tree, filename, 'exec')
+
+
+def _definitions(path, namespace, names=None):
+    # Cache immutable code, never live classes/objects: each trial still gets
+    # fresh globals and the caller still verifies the pinned source contents.
+    selected = None if names is None else tuple(sorted(names))
+    exec(_compiled_definitions(str(path), path.read_bytes(), selected), namespace)
 
 
 def _namespace():

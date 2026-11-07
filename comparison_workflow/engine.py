@@ -1,5 +1,4 @@
 """Run source-backed Table 5 methods on one shared, held-out execution future."""
-from concurrent.futures import ProcessPoolExecutor, as_completed
 import copy
 from dataclasses import asdict
 import hashlib
@@ -69,6 +68,43 @@ def make_problem(k, config):
 
 def _same_numpy(a, b):
     return a[0] == b[0] and np.array_equal(a[1], b[1]) and a[2:] == b[2:]
+
+
+def _clone_execution_simulator(simulator):
+    """Copy the pinned simulator's mutable state without recopying geometry.
+
+    Source reset/step only write agent fields, paths, neighbor-cache entries,
+    the agent order and the conflict counter. The shared environment and tuple
+    coordinates are read-only during execution. Unknown object layouts retain
+    the general deepcopy behavior.
+    """
+    simulator_fields = {'env', 'num_agents', 'steps_per_sim', 'agents', 'conflict_count'}
+    agent_fields = {'state', 'goal', 'back_point', 'path', 'agent_id',
+                    'num_neighbors', 'neighbors_cache', 'factor', 'env'}
+    if (set(getattr(simulator, '__dict__', ())) != simulator_fields
+            or any(set(getattr(agent, '__dict__', ())) != agent_fields
+                   for agent in simulator.agents)):
+        return copy.deepcopy(simulator)
+    cloned = copy.copy(simulator)
+    cloned.agents = []
+    for agent in simulator.agents:
+        human = copy.copy(agent)
+        human.path = list(agent.path)
+        human.neighbors_cache = {point: list(neighbors)
+                                 for point, neighbors in agent.neighbors_cache.items()}
+        cloned.agents.append(human)
+    return cloned
+
+
+def _prepare_kernels(config):
+    """Compile once before spawning workers, avoiding redundant cold builds."""
+    from ._support.forecast_literal import load_kernel
+    from ._support.q_learning_literal import load_q_kernel
+    load_kernel()
+    load_q_kernel()
+    if config.get('mdp_backend', 'native') == 'native':
+        from .mdp_native import prepare
+        prepare()
 
 
 def _trial_cache(problem, seed, config, base):
@@ -220,11 +256,12 @@ def run_trial(k, seed, config, output):
         if hashlib.sha256(forecasts.tobytes()).hexdigest() != forecast_hash:
             raise AssertionError('A planner changed common forecast data')
         # No execution future exists until every method has fixed its route.
-        tape = capture_tape(simulator, problem.horizon)
+        tape = capture_tape(simulator, problem.horizon,
+                            clone_simulator=_clone_execution_simulator)
         after_py, after_np = random.getstate(), np.random.get_state()
         random.setstate(execution_py)
         np.random.set_state(execution_np)
-        actual = literal_evaluate(original_path, copy.deepcopy(simulator), goal)
+        actual = literal_evaluate(original_path, _clone_execution_simulator(simulator), goal)
         expected = score_path(original_path, tape, goal)['source_values']
         if actual != expected:
             raise AssertionError('Original source scoring differs from common-tape replay')
@@ -382,9 +419,16 @@ def run_study(config, output, *, trial_runner=None, availability=None):
     jobs = [(k, config['seed']+i*config['rounds']+j,
              {**config, 'configuration_id': configurations[i]} if configurations is not None else config, output)
             for i, k in enumerate(ks) for j in range(config['rounds'])]
+    if config['workers'] > 1 and configurations is not None:
+        # Dispatch expensive maps first so they do not leave idle workers at
+        # the end. Configuration/seed pairing and report order stay unchanged.
+        costs = {item['id']: item['shape'][0]*item['shape'][1]*(item['humans']+4)
+                 for item in details}
+        jobs.sort(key=lambda job: costs[job[2]['configuration_id']], reverse=True)
     expected_ids = {(job_config.get('configuration_id', k), seed) for k, seed, job_config, _ in jobs}
     observed_ids = set()
     rows, pool = [], None
+    started = time.perf_counter()
     try:
         if config['workers'] == 1:
             def sequential_rows():
@@ -396,6 +440,7 @@ def run_study(config, output, *, trial_runner=None, availability=None):
                     yield row
             iterator = sequential_rows()
         else:
+            _prepare_kernels(config)
             pool = multiprocessing.get_context('spawn').Pool(config['workers'])
             iterator = pool.imap_unordered(_job, jobs)
         with (output/'trials.jsonl').open('x') as stream:
@@ -418,7 +463,10 @@ def run_study(config, output, *, trial_runner=None, availability=None):
                         raise ValueError('Worker returned configuration metadata that differs from its scheduled problem')
                 observed_ids.add(identity)
                 if len(rows) % 10 == 0 or len(rows) == len(jobs):
+                    elapsed = time.perf_counter()-started
                     print(json.dumps({'completed': len(rows), 'requested': len(jobs),
+                        'workers': config['workers'], 'elapsed_seconds': round(elapsed, 2),
+                        'trials_per_second': round(len(rows)/elapsed, 2),
                         'output': str(output)}), flush=True)
         if pool is not None:
             pool.close()
