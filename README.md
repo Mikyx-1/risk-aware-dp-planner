@@ -124,6 +124,39 @@ including model construction, forecasting, counting and planning. It checks
 exact paths, arrival times and integer event costs. Output goes to the ignored
 `comparison_runs/` directory.
 
+## Measure the value of temporal revisits
+
+`no_revisit_plan` and `no_revisit_plan_from_counts` provide an exact comparator
+restricted to routes that never return to a spatial cell. They use the same
+forecasts, collision-event objective, four cardinal actions, terminal goal,
+deadline and deterministic ties as ordinary DP. Waiting is prohibited.
+
+```python
+from risk_aware_dp import forecast_counts, no_revisit_plan_from_counts, plan_from_counts
+
+counts = forecast_counts(human_forecasts, shape)
+ordinary = plan_from_counts(counts, start, goal, allowed_states, horizon=deadline)
+simple = no_revisit_plan_from_counts(counts, start, goal, allowed_states, horizon=deadline)
+```
+
+Both count interfaces also accept the compact histograms prepared for the
+ordinary planner. If the shortest spatial distance is `D` and the deadline is
+`D + S`, any repeated segment is at most `S` moves long. On a cardinal grid,
+remembering the last `2 * floor(S / 2)` vertices suffices for exact elementarity.
+The comparator is exponential in slack; it does not accelerate ordinary DP or
+guarantee better execution success. This specializes established
+[short-cycle elimination](https://doi.org/10.1287/ijoc.1040.0117) rather than
+introducing a new general elementary-path method. The proof and dominance
+argument are documented in [the implementation](src/risk_aware_dp/no_revisit.py).
+
+Run paired synthetic experiments with independent held-out forecasts and
+process memory, writing generated results to the ignored output directory:
+
+```sh
+python benchmark_revisits.py --output comparison_runs/revisit_benchmark.json
+python audit_revisits.py comparison_runs/revisit_benchmark.json
+```
+
 ## Compare a new algorithm with the paper
 
 From a repository checkout, run the current DP or supply a planner function:

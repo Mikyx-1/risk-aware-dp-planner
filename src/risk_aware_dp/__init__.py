@@ -16,6 +16,11 @@ from .planning import (
     plan_from_counts,
     time_expanded_plan,
 )
+from .no_revisit import (
+    no_revisit_plan,
+    no_revisit_plan_from_compact_counts,
+    no_revisit_plan_from_counts,
+)
 
 __all__ = [
     "plan",
@@ -31,4 +36,7 @@ __all__ = [
     "forecast_counts",
     "plan_from_counts",
     "time_expanded_plan",
+    "no_revisit_plan",
+    "no_revisit_plan_from_counts",
+    "no_revisit_plan_from_compact_counts",
 ]
