@@ -66,6 +66,7 @@ extern "C" int generate_python_random(
 template <typename Sink>
 int simulate_impl(
     int scenarios, int steps, int humans, int grid_size, int width,
+    bool reset_scenarios,
     const int32_t* starts, const int32_t* goals, const double* factors,
     const int32_t* neighbors, const int32_t* degrees,
     const int32_t* initial_back, const int32_t* initial_order,
@@ -79,7 +80,12 @@ int simulate_impl(
     int64_t used = 0;
     for (int scenario=0; scenario<scenarios; ++scenario) {
         std::copy(starts, starts+humans, state.begin());
-        // Intentionally do NOT reset back or order between scenarios.
+        // Legacy mode carries hidden state. Independent reset mode uses the
+        // identical transition rule, with a fresh default state per scenario.
+        if (reset_scenarios) {
+            std::fill(back.begin(), back.end(), -1);
+            for (int h=0; h<humans; ++h) order[h]=h;
+        }
         sink.record(scenario, 0, state, order);
         for (int time=0; time<steps; ++time) {
             std::fill(counts.begin(), counts.end(), 0);
@@ -177,8 +183,16 @@ struct CountSink {
     const int32_t *ds, *dg;
     const int64_t* offsets;
     int64_t *vertex, *edge;
+    int64_t *transition_sumsq;
     int32_t *final_back, *final_order;
     std::vector<int32_t> previous;
+    std::vector<int32_t> frame_counts;
+    std::vector<int64_t> touched;
+
+    void count_moment(int64_t index) {
+        if (!frame_counts[index]) touched.push_back(index);
+        ++frame_counts[index];
+    }
 
     void record(int, int time, const std::vector<int32_t>& state,
                 const std::vector<int32_t>&) {
@@ -186,7 +200,29 @@ struct CountSink {
             for (size_t h=0; h<state.size(); ++h) {
                 compact_add_transition(time, previous[h], state[h], width,
                     horizon, stride, ds, dg, offsets, vertex, edge);
+                if (!frame_counts.empty()) {
+                    int old=previous[h], after=state[h];
+                    int64_t node=compact_index(time, after, horizon, stride,
+                                               ds, dg, offsets);
+                    if (node>=0)
+                        for (int action=0; action<4; ++action)
+                            count_moment(4*node+action);
+                    int dx=old%width-after%width, dy=old/width-after/width;
+                    if (std::abs(dx)+std::abs(dy)==1) {
+                        node=compact_index(time, old, horizon, stride, ds, dg, offsets);
+                        if (node>=0) {
+                            int action=dy==-1 ? 0 : dy==1 ? 1 : dx==-1 ? 2 : 3;
+                            count_moment(4*node+action);
+                        }
+                    }
+                }
             }
+            for (int64_t index : touched) {
+                int64_t count=frame_counts[index];
+                transition_sumsq[index] += count*count;
+                frame_counts[index]=0;
+            }
+            touched.clear();
         }
         // Time zero is deliberately unscored, but resets scenario positions.
         previous = state;
@@ -200,6 +236,7 @@ struct CountSink {
 
 extern "C" int simulate_mt(
     int scenarios, int steps, int humans, int grid_size, int width,
+    int reset_scenarios,
     const int32_t* starts, const int32_t* goals, const double* factors,
     const int32_t* neighbors, const int32_t* degrees,
     const int32_t* initial_back, const int32_t* initial_order,
@@ -209,6 +246,7 @@ extern "C" int simulate_mt(
     try {
         ForecastSink sink{steps, humans, output_cells, output_order, output_back};
         return simulate_impl(scenarios, steps, humans, grid_size, width,
+            reset_scenarios!=0,
             starts, goals, factors, neighbors, degrees, initial_back,
             initial_order, mt_state, max_draws, sink, consumed);
     } catch (const std::exception&) {
@@ -218,17 +256,21 @@ extern "C" int simulate_mt(
 
 extern "C" int simulate_counts_mt(
     int scenarios, int steps, int humans, int grid_size, int width,
+    int reset_scenarios,
     const int32_t* starts, const int32_t* goals, const double* factors,
     const int32_t* neighbors, const int32_t* degrees,
     const int32_t* initial_back, const int32_t* initial_order,
-    uint32_t* mt_state, int64_t max_draws, int stride,
+    uint32_t* mt_state, int64_t max_draws, int stride, int moments,
     const int32_t* ds, const int32_t* dg, const int64_t* offsets,
-    int64_t* vertex, int64_t* reverse_edge,
+    int64_t* vertex, int64_t* reverse_edge, int64_t* transition_sumsq,
     int32_t* final_back, int32_t* final_order, int64_t* consumed) {
     try {
         CountSink sink{width, steps, stride, ds, dg, offsets, vertex,
-                       reverse_edge, final_back, final_order, {}};
+                       reverse_edge, transition_sumsq, final_back, final_order,
+                       {}, {}, {}};
+        if (moments) sink.frame_counts.resize(4*offsets[grid_size], 0);
         return simulate_impl(scenarios, steps, humans, grid_size, width,
+            reset_scenarios!=0,
             starts, goals, factors, neighbors, degrees, initial_back,
             initial_order, mt_state, max_draws, sink, consumed);
     } catch (const std::exception&) {

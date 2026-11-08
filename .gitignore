@@ -44,6 +44,8 @@ htmlcov/
 /docs/memory_benchmark*.json
 /docs/revisit_*.json
 /docs/temporal_revisits*.md
+/docs/adaptive_*.json
+/docs/adaptive_forecasts.md
 /manuscript/data/
 /manuscript/analysis/
 /manuscript/paper_review.md

@@ -1,6 +1,7 @@
 """Human-risk-aware grid planning using Monte Carlo forecasts and DP."""
 
 from .api import plan
+from .adaptive import adaptive_plan, fixed_budget_plan
 from .forecasting import HumanForecaster, HumanForecast
 from .compact import (
     CompactCounts,
@@ -24,6 +25,8 @@ from .no_revisit import (
 
 __all__ = [
     "plan",
+    "adaptive_plan",
+    "fixed_budget_plan",
     "HumanForecaster",
     "HumanForecast",
     "CompactCounts",
