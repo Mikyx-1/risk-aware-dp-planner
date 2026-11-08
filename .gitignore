@@ -42,6 +42,8 @@ htmlcov/
 /reports/
 /docs/exact_memory.md
 /docs/memory_benchmark*.json
+/docs/revisit_*.json
+/docs/temporal_revisits*.md
 /manuscript/data/
 /manuscript/analysis/
 /manuscript/paper_review.md
