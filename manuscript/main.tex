@@ -1,0 +1,184 @@
+\documentclass[conference,letterpaper]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{proposition}{Proposition}
+\newcommand{\ind}{\mathbf{1}}
+\newcommand{\E}{\mathbb{E}}
+\input{generated/numbers}
+\input{generated/revision_numbers}
+
+\input{generated/released_numbers}
+\title{Exact Empirical-Risk Dynamic Programming for Fixed-Route Navigation in Stochastic Human Environments}
+\input{authors}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Planning a route through moving people requires accounting for when encounters occur as well as where the robot travels. Candidate-based planners address this by generating routes and ranking their predicted risks, but the quality of the selected route depends on the candidates available. We formulate fixed-route navigation as minimization of the expected number of collision events in a finite ensemble of human-motion forecasts. The objective separates into move costs computed from occupancy and reverse transitions of each human. A time-expanded dynamic program then optimizes over all routes that meet a deadline. Across eight published benchmark configurations, the planner achieves 90.6\% collision-free goal success, compared with 88.0\% for multi-path reinforcement learning (MPRL), with the largest gains in the two most crowded configurations.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Risk-aware navigation, dynamic programming, time-expanded graphs, human motion prediction.
+\end{IEEEkeywords}
+
+\section{Introduction}
+A route through a shared space depends on timing as well as geometry. A short path may take a robot through a corridor just as a person crosses it, while a longer route may avoid the encounter. Human-motion forecasts provide a way to compare these choices before the robot moves. The planning problem is then to turn a collection of possible human trajectories into a route that reaches the goal with few predicted collisions.
+
+Multi-path reinforcement learning (MPRL) addresses this problem by learning a Q-table, generating candidate routes, and selecting one using forecast human motion~\cite{long2025}. This separates route generation from risk evaluation: the learner proposes alternatives, and the forecast determines which alternative is preferred. The separation also limits the final choice. Even an accurate risk score cannot select a useful route that the generator never produces or the geometric filter removes.
+
+For a fixed forecast ensemble, route selection can instead be treated as a deterministic optimization problem. We count same-cell encounters and head-on swaps while preserving each human's identity. The expected event count is a sum of costs for individual robot moves at particular times. Adding time to the robot's grid state therefore gives an acyclic graph on which dynamic programming finds an optimal route within a move deadline. Returning to a previously visited cell remains possible because the same location at a different time is a different state.
+
+We investigate whether this exact formulation offers a practical alternative to learned candidate generation in the fixed-route benchmark of Long et al. The study compares DP with released MPRL and a repaired implementation, then examines how scoring and candidate coverage affect the result. DP's success advantage is concentrated in the most crowded configurations, while its mean allocated planning cost is substantially lower than that of repaired MPRL. Ablations help explain this pattern: changing the score on a fixed candidate pool has little effect on success, whereas full search frequently finds routes with lower forecast cost. The contribution is an exact formulation and an empirical account of when it helps in this navigation setting.
+
+\section{Related Work}
+Forecast-dependent grid costs connect navigation among moving obstacles to time-dependent graph search~\cite{hernandez2015,hahn2020}. Safe Interval Path Planning (SIPP) represents periods during which a location can be occupied without collision~\cite{phillips2011}, while time-expanded decision diagrams represent spatial choices across time in multi-agent pathfinding~\cite{sharon2011}. Our formulation uses the same general idea of including time in the state, with a soft cost for the forecast number of encounters.
+
+Other approaches place prediction inside an execution loop or optimize a probability-based safety criterion. Real-time SIPP studies action selection under a planning-time bound~\cite{thomas2024}; scenario-based horizon control constrains collision probability over a motion plan~\cite{degroot2025}; and risk-density analysis examines collision probability along a path~\cite{paiola2024}. Here the robot commits to a route before execution, and the objective is an empirical event count. This setting makes it possible to examine route optimization separately from online feedback and prediction updates.
+
+MPRL combines tabular learning, route diversity, geometric filtering, and forecast-based selection~\cite{long2025}. Its candidate pipeline motivates our comparison: when forecast costs are additive, a finite-horizon shortest-path computation can replace route enumeration and ranking. Time-expanded DP itself is established; the question is how this formulation performs against the candidate pipeline under the benchmark's collision conventions and computational budgets.
+
+\section{Problem and Collision Objective}
+\label{sec:objective}
+Let $G=(V,E)$ be the traversable four-neighbor grid, $s$ and $g$ the robot endpoints, and $T$ the move deadline. A feasible route is
+\begin{equation}
+ p=(p_0,\ldots,p_\tau),\quad p_0=s,\ p_\tau=g,\quad \tau\leq T,
+\end{equation}
+with $(p_{t-1},p_t)\in E$ and $p_t\ne g$ for $t<\tau$. The goal is terminal: costs end at arrival. Time-zero contact is excluded. The robot uses cardinal moves; people follow forecast grid trajectories, and the robot does not replan during execution.
+
+There are $M$ forecast scenarios and $K$ stable human identities. Write $h^{m,k}_t$ for human $k$ at time $t$ in scenario $m$. For transition $u\rightarrow v$ at time $t\geq1$, define
+\begin{align}
+ I^{m,k}_t(u,v)=\ind\{&h^{m,k}_t=v\ \lor\nonumber\\
+ &(h^{m,k}_{t-1}=v\land h^{m,k}_t=u)\}.
+\end{align}
+The first event is same-cell occupancy after the move; the second is a head-on swap by the \emph{same} human. For cardinal robot moves they are disjoint.
+
+The empirical mean event count is
+\begin{equation}
+ \widehat C(p)=\frac{1}{M}\sum_{m=1}^{M}\sum_{k=1}^{K}
+ \sum_{t=1}^{\tau} I^{m,k}_t(p_{t-1},p_t).
+ \label{eq:count}
+\end{equation}
+The planner first minimizes $\widehat C(p)$ and then chooses the earliest arrival among routes with equal cost.
+
+\subsection{Identity-Preserving Sufficient Statistics}
+Define integer occupancy and reverse-edge counts
+\begin{align}
+ A_t(v)&=\sum_{m,k}\ind\{h^{m,k}_t=v\},\\
+ B_t(u,v)&=\sum_{m,k}\ind\{h^{m,k}_{t-1}=v,\ h^{m,k}_t=u\}.
+\end{align}
+For a cardinal move, the transition cost is
+\begin{equation}
+ c_t(u,v)=A_t(v)+B_t(u,v),
+ \label{eq:edgecost}
+\end{equation}
+and $\widehat C(p)=M^{-1}\sum_t c_t(p_{t-1},p_t)$. This identity follows by exchanging finite sums; it requires no independence across humans, times, or scenarios. After these counts are formed, route optimization uses only the transition costs.
+
+MPRL estimates edge risk using products of occupancy marginals~\cite{long2025}, whereas $B_t$ counts joint reverse transitions by the same human. The distinction can change a route's score: if one human remains at either $u$ or $v$, each with probability $1/2$, the marginal product is $1/4$ although a swap never occurs. Thus DP and MPRL differ in both their risk scores and the routes they search. The experiments examine these two changes separately.
+
+\subsection{Expected Count Versus Collision Probability}
+Let $N(p)$ be the collision-event count in an execution. Then
+\begin{equation}
+ \Pr\{N(p)\geq1\}\leq\E[N(p)]
+ \label{eq:union}
+\end{equation}
+because $\ind\{N\geq1\}\leq N$. Minimizing expected count minimizes this upper bound, but need not minimize the probability itself. A hypothetical route with two events with probability 0.10 has expectation 0.20; another with one event with probability 0.15 has expectation 0.15. Count minimization chooses the latter despite its larger probability of any collision. We therefore evaluate collision-free goal success separately from event count.
+
+\section{Exact Time-Expanded Dynamic Programming}
+\subsection{Recurrence and Terminal Behavior}
+Create a node $(v,t)$ for each legal cell and time. A transition connects $(u,t-1)$ to $(v,t)$ with cost~\eqref{eq:edgecost}. All edges advance time, so the expanded graph is acyclic even when spatial routes contain cycles.
+
+Initialize $D_0(s)=0$ and $D_0(v)=+\infty$ otherwise. For $t=1,\ldots,T$,
+\begin{equation}
+ D_t(v)=\min_{\substack{u:(u,v)\in E\\u\ne g}}
+ \left[D_{t-1}(u)+c_t(u,v)\right].
+ \label{eq:dp}
+\end{equation}
+The exclusion of $g$ as a predecessor enforces terminal arrival. Choose the lexicographically smallest pair $(D_t(g),t)$ over all feasible arrival layers, and trace back the stored predecessors. If $s=g$, return the zero-step route with zero cost. If every goal label is infinite, return no path. Integer counts are accumulated before the final division by $M$, avoiding floating-point comparisons of empirical risks.
+
+\begin{proposition}
+For any fixed forecast array, grid, and finite deadline, recurrence~\eqref{eq:dp} returns a feasible goal-terminal route minimizing~\eqref{eq:count}, with earliest arrival among minimum-risk routes, or reports no path exactly when none is feasible.
+\end{proposition}
+\begin{IEEEproof}
+Equation~\eqref{eq:edgecost} equals the direct scenario event sum for every transition. Assume $D_{t-1}(u)$ is the minimum cost of a feasible prefix reaching $u$ without an earlier goal visit. Every valid $t$-step prefix has one legal predecessor $u\ne g$, so minimizing its prefix cost plus the last transition gives exactly~\eqref{eq:dp}. The initialization establishes the induction. Every complete feasible route terminates at one of the goal layers $1,\ldots,T$; minimizing their cost and then time proves the result. The case $s=g$ is immediate.
+\end{IEEEproof}
+
+Any remaining tie is resolved deterministically by the incoming action order up, down, left, right.
+
+\subsection{Deadline and Parity Pruning}
+Let $d_s(v)$ and $d_g(v)$ be obstacle-aware shortest-path distances from the start and to the goal. With no waiting, every feasible cell--time node satisfies
+\begin{equation}
+ d_s(v)\leq t,\qquad t+d_g(v)\leq T,\qquad
+ t\equiv d_s(v)\pmod 2.
+ \label{eq:prune}
+\end{equation}
+The last condition follows from the bipartite cardinal grid. Two breadth-first searches provide the distances. Removing nodes that violate these necessary conditions preserves every feasible complete route. These tests are necessary conditions; the recurrence determines which retained states are reachable without an earlier goal visit.
+
+Tight deadlines explain much of the practical compression. The benchmark shortest lengths are 18, 38, and 78 with deadlines 20, 40, and 80. For any cell, $d_s(v)+d_g(v)$ is at least the start--goal distance. Equation~\eqref{eq:prune} thus leaves at most two possible time labels per cell. With more deadline slack, each cell can retain more time labels.
+
+\subsection{Implementation and Complexity}
+The implementation provides a dense reference solver and a native backend that stores event counts and DP labels at retained cell--time states. Both produce the same costs, routes, and deterministic ties. Let $V_{\rm grid}$ denote the total number of grid cells and $L$ the number of retained states. For fixed-degree motion, dense cost construction and planning take $O(MKT+TV_{\rm grid})$ time, with $O(MKT)$ forecast storage and $O(TV_{\rm grid})$ histogram/traceback storage. The native backend reduces histogram storage and relaxations to $O(L)$. Its dense lookup and scan over cell--time slots keep the total time and memory bounds at $O(MKT+TV_{\rm grid})$.
+
+Forecast generation is a separate cost. The joint-human simulator rebuilds occupancy structures and sorts human priorities, giving an upper bound of $O(MT(V_{\rm grid}+K\log K))$ time. Forecast storage is $O(MKT)$ and simulator geometry/state storage is $O(KV_{\rm grid})$. Once route selection is inexpensive, these operations can account for most of the planning cost.
+
+We also implement an independent time-expanded Dijkstra solver (TE-Dijkstra), which builds costs directly from raw trajectories and orders labels by event count and arrival time. It agrees with DP on the optimum and earliest arrival in all \RevisionPlans\ procedural-map records. Solver details and small-instance checks are given in the supplement.
+
+\section{Experimental Setup}
+\subsection{Benchmark and Planners}
+We use the eight published configurations: one crossing human on each of the $10\times10$, $20\times20$, and $40\times40$ maps, followed by $K=2,4,6,8,10$ humans on the $40\times40$ warehouse. The multi-human series uses the published human ordering; the single-human warehouse has a different layout. There are 100 paired trials per configuration. Each trial uses 2000 forecast scenarios, 4000 learning episodes, and a generation limit of 2000 candidates, with move deadlines of 20, 40, and 80. Learning parameters are $\alpha=0.7$, $\gamma=0.9$, and $\epsilon=0.7$; the SIM filter uses $\beta=0.2$.
+
+We evaluate released MPRL and a repaired variant, MPRL-R. Both retain the source learner, marginal-product risk score, and geometric SIM filter~\cite{authorcode}. MPRL-R corrects candidate-generation, action-legality, deadline, and bookkeeping issues; the supplement lists the changes. Source-equivalent acceleration is used for learning and human simulation. Both generators prohibit spatial revisits, and neither receives a fallback route after failed generation. Recovered A*, MDP, and RRT* results appear in the supplement. The recovered A*/RRT* implementations use static geometry, and an author DQN implementation is unavailable.
+
+\subsection{Forecasts and Evaluation}
+Each trial gives all planners the same forecasts and evaluates their selected routes on the same human execution. Planner, forecast, and execution random streams are separated, and routes are fixed before execution. Released MPRL is evaluated by replaying the common worlds used for DP and MPRL-R; forecast and execution hashes verify the pairing. The simulator preserves the source model's waiting behavior, local occupancy restrictions, and absorbing human goals. Across forecast scenarios it restarts positions while carrying over backtracking memory and priority order. Execution uses new random innovations but inherits the hidden state reached during forecasting. A separate procedural-map study uses fully reset worlds.
+
+We measure collision-free goal success, goal completion, and mean collision events. Encounters are scored using stable human identities because the simulator can reorder its human list. Failed, incomplete, invalid, and over-deadline plans remain in success denominators; collision exposure ends at goal arrival. The supplement compares stable-identity scoring with the source evaluator on identical routes and executions.
+
+\subsection{Planning Cost and Statistical Analysis}
+\label{sec:timing}
+The DP/MPRL-R timing batch uses one worker on an Intel Core i5-12400F, Linux, Python 3.12.9, NumPy 2.3.3, and GCC 13.3.0. Native kernels are prepared before timing. DP's allocated planning cost includes forecast simulation, setup/conversion, and selection. MPRL-R includes learner/simulator setup, training, generation, filtering, the common forecast simulation, and scoring. Imports, source loading, and environment construction are excluded. Released MPRL's planner stages are measured in a later sequential batch and combined with the original shared forecast/setup/conversion allocation. Timing comparisons below use the contemporaneous DP/MPRL-R batch.
+
+For the published configurations, paired percentile-bootstrap intervals use 10000 replicates stratified by configuration. The procedural study uses 3000 replicates resampling scene clusters. Intervals are endpoint-wise and unadjusted for multiple comparisons. Data, seeds, implementation checks, and full protocols accompany the supplement.
+
+\section{Results}
+\subsection{Navigation Outcomes}
+Tables~\ref{tab:main} and~\ref{tab:aggregate} report outcomes by configuration and across all 800 trials. DP reaches the goal without collision in \DPSuccess\ of trials, compared with \ReleasedSuccess\ for released MPRL and \MPRLSuccess\ for MPRL-R. All three methods complete every trial. DP averages \DPEvents\ events per trial, compared with \ReleasedEvents\ and \MPRLEvents\ for the two MPRL variants. Relative to MPRL-R, the aggregate success difference is \SuccessGain\ percentage points (95\% paired interval \SuccessCI), and the mean event reduction is \EventReduction\ (interval \EventCI).
+
+\input{generated/released_main_table}
+\input{generated/released_aggregate_table}
+
+The benefit depends on human count. All methods tie in the three single-human configurations. At $K=2,4,6$, both MPRL variants lead DP by 1, 2, and 4 percentage points. At $K=8,10$, DP leads released MPRL by 7 and 21 points and MPRL-R by 9 and 22. Thus the aggregate improvement comes from the two most crowded configurations, rather than a uniform gain across the benchmark.
+
+\subsection{Planning Cost}
+DP's mean allocated planning cost is \DPTime\ seconds, compared with \MPRLTime\ for MPRL-R, a \TimeRatio\ ratio. DP selection takes \DPSelection\ seconds on average, and shared forecasting accounts for \ForecastShare\ of its total cost. At the benchmark's budgets, optimizing over all deadline-feasible routes is therefore less expensive than training, generating, filtering, and ranking candidates in MPRL-R. These measurements compare the accelerated implementations and timing boundaries specified above.
+
+\subsection{Candidate Coverage and Revisits}
+To examine the source of the outcome differences, we use a separate study with \RevisionPlans\ planning records from \RevisionClusters\ independent scenes. Rooms, slalom barriers, and scattered blocks provide three map families, with side lengths 12/18, human densities 2\%/6\% of traversable area, deadline slack 2/8, and forecast budgets 64/256. Each route faces 16 common held-out futures. MPRL-reset uses the repaired generator with a 256-candidate cap and the released score. The smaller cap and fully reset motion model distinguish this experiment from the main benchmark.
+
+Rescoring the same filtered candidate pool with stable-identity event costs changes \RevisionScoreChanges\ route choices. Its success difference from MPRL-reset is $-0.04$ percentage points (paired interval $[-0.34,0.27]$). In contrast, full DP finds a strictly lower forecast cost than the filtered pool's optimum in \RevisionCoverageImprovements\ records. The fixed-pool score change provides little success benefit in this experiment, while the routes outside that pool offer substantial opportunities to improve the optimized objective.
+
+Temporal revisits provide one such opportunity. DP revisits a cell in \RevisionRevisitPlans\ selected routes. In \RevisionRevisitTrials\ small crossing-corridor examples, an exact visited-set search finds a lower forecast cost when revisits are allowed in \RevisionRevisitImprovements\ cases, with mean reduction \RevisionRevisitReduction. These examples show how returning to a location later can avoid a predicted encounter. They do not determine how much of the broader advantage comes from revisits rather than other differences in candidate coverage.
+
+\section{Discussion}
+The results connect the structure of the objective to the role of route generation. Once a forecast ensemble is fixed, additive event costs allow the planner to compare all feasible routes without enumerating them. The ablations show that the candidate pool often excludes routes with lower forecast cost, whereas rescoring the same candidates produces no measured aggregate success gain. This makes route coverage a useful explanation for the observed improvement. The concentration of gains at high human counts is consistent with the importance of having more temporal route alternatives, although the experiments do not isolate that explanation from score differences.
+
+Exact optimization still depends on the forecast. In fully reset worlds, DP's success advantage over MPRL-reset is \ResetGain\ percentage points (interval \ResetCI). With misspecified motion weights it falls to \MismatchGain\ points (\MismatchCI). Minimizing the event count on a finite ensemble can therefore leave substantial prediction error, and, as Section~\ref{sec:objective} explains, need not minimize the probability of any collision. Likewise, the small cost of exact selection partly reflects tight deadlines: two moves of slack leave at most two time labels per cell. More slack admits more alternatives and increases computation and storage. The supplement reports sensitivity to prediction changes, deadline slack, and map size.
+
+The experiments are retrospective: historical results were available during development, and the intervals describe the tested configurations and synthetic motion models. The robot and people are synchronized grid points, with no sensing error, continuous collision geometry, or response by people to the robot. The findings therefore concern fixed-route planning under this model. Extending the formulation to waiting, online replanning, or a whole-route probability objective would address different aspects of navigation among people.
+
+\section{Conclusion}
+A finite ensemble of human-motion forecasts turns expected collision-event minimization into a time-expanded shortest-path problem. On the MPRL benchmark, solving that problem exactly improves collision-free success in the most crowded configurations and reduces allocated planning cost relative to the repaired candidate pipeline. The coverage ablations explain why this formulation can help: useful routes may lie outside the generated candidate pool, even when rescoring the available candidates offers little benefit.
+
+\section*{Reproducibility}
+The accompanying package contains the manuscript and supplement, code, retained routes and outcomes, source hashes, and build and rerun instructions. Each experiment retains its own protocol and timing provenance.
+
+% Balance the final page at a bibliography boundary.
+\IEEEtriggeratref{5}
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+\end{document}

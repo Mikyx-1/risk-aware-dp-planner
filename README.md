@@ -66,6 +66,11 @@ event histograms. `HumanForecaster` exposes the standalone native simulator.
 3. Search `(cell, time)` states using dynamic programming and integer event
    counts. Goal arrival is terminal; time-zero collisions are excluded.
 
+For forecast arrays with waiting disabled, a native backend counts events only
+at reachable states that can still meet the deadline. It preserves the dense
+solver's exact route, event count and tie rules. The dense solver handles
+waiting and provides a fallback when the optional native backend is unavailable.
+
 The kernel generates Python-compatible MT19937 random values on demand and
 returns the exact consumed RNG state. Event histograms are built directly
 from encoded grid cells, avoiding an intermediate coordinate-array expansion.
@@ -104,7 +109,9 @@ python compare.py --algorithm my_algorithm.py:plan --output my_algorithm.csv
 ```
 
 The workflow writes a configuration CSV comparing our DP (or a custom planner) against
-recovered A*, MDP, RRT* and released MPRL. Defaults cover all 18 combinations of
+recovered A*, MDP, RRT* and **MPRL (repaired)**. The original released MPRL is
+available with `--mprl-variant released`; the pinned author files stay unchanged.
+Defaults cover all 18 combinations of
 10×10, 20×20 and 40×40 maps with K=1,2,4,6,8,10. Generated human layouts are
 reproducible and nested across K; their seeds and exact positions are saved in
 the CSV. Use `--suite paper` for the original eight published settings, or
@@ -123,11 +130,48 @@ An optional `--baseline-cache PATH` avoids repeated baseline training and
 labels reused timing data as historical. Defaults run fresh trials in parallel
 on up to twelve available CPUs (`--workers auto`). Parallel timing columns are
 labeled diagnostic; use `--workers 1` for isolated sequential planning times.
-
+The full 1800 paired trials and all planning budgets are retained.
 Use `--planning-budget-seconds 0.1` to set the overall score's runtime reference,
 or `--score-weights 0.50,0.15,0.25,0.09,0.01` to specify its five weights.
 Previous and new algorithms should use identical benchmark and scoring settings;
 see the [overall metric instructions](COMPARISON_WORKFLOW.md#overall-metric).
+
+A generated 50×50 or 100×100 extension enlarges the pinned 40×40 warehouse and the same
+manuscript human pairs using endpoint-aligned nearest-neighbor scaling. Its
+deadlines are 100/200 moves, versus 98/198-move shortest robot routes. It is explicitly
+marked as an additional experiment; the original paper and default grid suites
+retain their existing configurations. Run ten humans with isolated timings:
+
+```sh
+python compare.py --suite scaled --maps 50 --humans 10 --workers 1 \
+    --score-weights 0.50,0.15,0.25,0.09,0.01 --output scaled50.csv
+```
+
+Use `--maps 100 --output scaled100.csv` for the 100×100 experiment.
+
+The metric JSON retains configuration details and the verified base-map source
+plus scaling recipe; the CSV retains the actual human start/goal coordinates.
+The repaired variant fixes anchor-action reuse, legal-action handling, move
+deadlines, candidate bookkeeping and empty candidate sets. It retains MPRL's
+Q-learning, geometric filtering and risk objective; no DP or A* route is used
+to rescue it. An ordinary lack of a complete candidate remains a no-path trial.
+Forecast and execution random streams are independent of planner decisions, and
+all methods receive the same held-out future. Variant and protocol identities
+are recorded in the CSV and metric JSON. See the
+[repair and comparison details](COMPARISON_WORKFLOW.md#mprl-implementation-repair).
+
+The original released MPRL can enter an obstacle or an unvisited state absent
+from its Q-table on this extension. With `--mprl-variant released`,
+`--baseline-failures record` counts that
+documented exception as an unsuccessful no-path trial, retaining its reason
+and time until failure. The common forecasts still run for the other methods.
+This released mode does not repair Q-values or routes; unrelated exceptions abort.
+The default failure policy remains `abort`.
+
+On the local machine with 12 logical CPUs, a 180-trial comparison improved from 123.53 seconds
+to 10.86–10.93 seconds (11.30–11.38×), with exact matching paths, forecasts,
+execution tapes and scores. See [the workflow guide](COMPARISON_WORKFLOW.md)
+and `benchmark_comparison.py` for the benchmark scope and reproduction command.
 
 MDP training is accelerated with a source-equivalent C++ kernel, retaining all
 4000 episodes per trial and matching the original Q values, routes and random

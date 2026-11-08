@@ -162,6 +162,7 @@ class VariantIntegrationTests(unittest.TestCase):
                            if row['method'] == 'MPRL (repaired)')
             self.assertEqual(len(list(Path(folder).iterdir())), 3)
         self.assertEqual(row['no_complete_candidate_trials'], '1')
+        self.assertEqual(row['planning_failure_trials'], '0')
         self.assertEqual(row['no_path_trials'], '1')
         self.assertEqual(float(row['physical_success_pct']), 0.)
         diagnostics = json.loads(row['mprl_repair_diagnostics_json'])

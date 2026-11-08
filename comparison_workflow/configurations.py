@@ -32,6 +32,9 @@ GRID_HUMAN_COUNTS = (1, 2, 4, 6, 8, 10)
 GRID_LAYOUT_SEEDS = (20261107,)
 GRID_LAYOUT_VERSION = 'uniform_component_without_replacement_v1'
 GRID_MAX_HUMANS = 10
+SCALED_MAP_SIZE = 50
+SCALED_MAP_SIZES = (50, 100)
+SCALED_MAP_VERSION = 'nearest_neighbor_endpoint_aligned_40_to_50_v1'
 GRID_CONFIGURATIONS = tuple(
     f'grid_{size}x{size}_k{k}_l{seed}'
     for size in GRID_MAP_SIZES for seed in GRID_LAYOUT_SEEDS for k in GRID_HUMAN_COUNTS)
@@ -60,6 +63,18 @@ def configuration_details(name):
             'layout_max_humans': GRID_MAX_HUMANS, 'methods_in_paper': [],
             'comparison_methods': ['astar', 'mdp', 'dqn', 'rrt', 'mprl'],
         }
+    scaled = re.fullmatch(r'scaled_(50|100)x\1_k([1-9]|10)', str(name))
+    if scaled is not None:
+        size, humans = map(int, scaled.groups())
+        return {
+            'id': name, 'shape': [size, size], 'humans': humans, 'horizon': 2 * size,
+            'paper_table': None, 'paper_configuration': False,
+            'benchmark_suite': 'scaled', 'human_layout': 'scaled_manuscript_first_k',
+            'map_generation': f'nearest_neighbor_endpoint_aligned_40_to_{size}_v1',
+            'base_map_size': 40,
+            'methods_in_paper': [],
+            'comparison_methods': ['astar', 'mdp', 'dqn', 'rrt', 'mprl'],
+        }
     if name not in EXTENDED_CONFIGURATIONS:
         raise ValueError(f'Unknown benchmark configuration: {name!r}')
     table, dimension, count = name.split('_')
@@ -85,8 +100,20 @@ def select_configurations(suite='table5', humans=None, *, map_sizes=None, layout
     ``humans`` filters the grid and Table 5 tasks. Other suites use their declared
     configuration lists so a K=1 map-size scenario cannot disappear implicitly.
     """
-    if suite not in ('table5', 'paper', 'extended', 'grid'):
-        raise ValueError('Configuration suite must be table5, paper, extended or grid')
+    if suite not in ('table5', 'paper', 'extended', 'grid', 'scaled'):
+        raise ValueError('Configuration suite must be table5, paper, extended, grid or scaled')
+    if suite == 'scaled':
+        if layout_seeds is not None:
+            raise ValueError('Scaled maps retain the manuscript human pairs; no layout seed is used')
+        sizes = [SCALED_MAP_SIZE] if map_sizes is None else list(map_sizes)
+        if (not sizes or len(sizes) != len(set(sizes))
+                or any(type(size) is not int or size not in SCALED_MAP_SIZES for size in sizes)):
+            raise ValueError('Use distinct scaled map sizes from 50,100')
+        counts = [10] if humans is None else list(humans)
+        if (not counts or len(counts) != len(set(counts))
+                or any(type(k) is not int or k not in range(1, 11) for k in counts)):
+            raise ValueError('Use distinct human counts from 1 through 10')
+        return [f'scaled_{size}x{size}_k{k}' for size in sizes for k in counts]
     if suite == 'grid':
         sizes = list(GRID_MAP_SIZES if map_sizes is None else map_sizes)
         counts = list(GRID_HUMAN_COUNTS if humans is None else humans)
@@ -123,14 +150,18 @@ def _map_path(size, source_dir=None):
 def configuration_source(name, source_dir=None):
     """Return the verified map identity for recording in a run manifest."""
     details = configuration_details(name)
-    size = details['shape'][0]
+    size = details.get('base_map_size', details['shape'][0])
     path = _map_path(size, source_dir)
     relative = f'yaml/{size}x{size}.yaml'
-    return {
+    result = {
         'local_path': str(path), 'sha256': MAP_PINS[size], 'commit': MAP_COMMIT,
         'repository_path': relative,
         'source_url': f'https://github.com/GitAB2/Path_planning_mprl/blob/{MAP_COMMIT}/{relative}',
     }
+    if details.get('map_generation'):
+        result.update(generated=True, generation=details['map_generation'],
+                      generated_shape=details['shape'], base_shape=[size, size])
+    return result
 
 
 def _read_map(path):
@@ -189,6 +220,30 @@ def _grid_humans(shape, obstacles, robot_start, robot_goal, seed):
     return tuple(selected[:GRID_MAX_HUMANS]), tuple(selected[GRID_MAX_HUMANS:])
 
 
+def _scale_warehouse(source, target_size=SCALED_MAP_SIZE):
+    """Enlarge the verified 40 map, retaining relative geometry and human pairs.
+
+    Every new cell inherits its nearest old cell with grid endpoints aligned.
+    Coordinates use the corresponding forward map. Enlargement maps each old
+    coordinate to a new cell that maps back to it, so endpoints remain free.
+    Integer half-up rounding makes the transformation platform-independent.
+    """
+    start, goal, starts, goals, shape, obstacles = source
+    if shape != (40, 40):
+        raise ValueError('Scaled warehouse requires the verified 40x40 source')
+    if type(target_size) is not int or target_size not in SCALED_MAP_SIZES:
+        raise ValueError('Scaled warehouse size must be 50 or 100')
+    old_max, new_max = 39, target_size - 1
+    forward = lambda value: (2 * value * new_max + old_max) // (2 * old_max)
+    inverse = lambda value: (2 * value * old_max + new_max) // (2 * new_max)
+    point = lambda p: (forward(p[0]), forward(p[1]))
+    enlarged = frozenset((x, y) for y in range(target_size)
+                        for x in range(target_size)
+                        if (inverse(x), inverse(y)) in obstacles)
+    return (point(start), point(goal), tuple(map(point, starts)),
+            tuple(map(point, goals)), (target_size, target_size), enlarged)
+
+
 def resolve_configuration(name, config=None, *, source_dir=None):
     """Build a frozen public problem with its scenario-specific deadline.
 
@@ -202,8 +257,10 @@ def resolve_configuration(name, config=None, *, source_dir=None):
     if source_dir is None:
         source_dir = config.get('baseline_source_dir')
     details = configuration_details(name)
-    start, goal, starts, goals, shape, obstacles = _read_map(
-        _map_path(details['shape'][0], source_dir))
+    source = _read_map(_map_path(details.get('base_map_size', details['shape'][0]), source_dir))
+    if details.get('map_generation'):
+        source = _scale_warehouse(source, details['shape'][0])
+    start, goal, starts, goals, shape, obstacles = source
     if tuple(details['shape']) != shape:
         raise ValueError('Pinned map dimensions differ from benchmark configuration')
     if details['human_layout'] == 'generated_nested':

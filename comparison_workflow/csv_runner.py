@@ -53,6 +53,8 @@ def run_csv_study(config, output, *, trial_runner=None, availability=None):
         metadata = {**settings.to_dict(),
             'aggregation': 'equal_configuration_mean',
             'configuration_ids': list(dict.fromkeys(row['configuration_id'] for row in records)),
+            'configurations': manifest.get('configurations', []),
+            'configuration_sources': manifest.get('configuration_sources', {}),
             'config': manifest.get('config', {}),
             'mprl': manifest.get('mprl', {}),
             'world_protocol': manifest.get('world_protocol'),

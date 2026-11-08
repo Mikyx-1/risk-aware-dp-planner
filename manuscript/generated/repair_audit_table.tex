@@ -1,0 +1,16 @@
+\begin{table}[t]
+\caption{Paired generator and fixed-candidate score audit}
+\label{tab:repair}
+\centering\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{rrrrrr}
+\toprule
+Side & Pairs & Released & Repaired & Changed & $\Delta\hat C$\\
+\midrule
+10 & 10 & 1280 & 1280 & 3 & 0.00117\\
+20 & 10 & 1280 & 1280 & 0 & 0.00000\\
+40 & 10 & 1280 & 1280 & 7 & 0.00586\\
+\bottomrule
+\end{tabular}
+\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize Released/Repaired: valid candidates over ten paired seeds, with identical trained Q tables and initial generator RNG. Changed: source-score versus stable-event-score route changes on the same repaired pool. $\Delta\hat C$: mean excess empirical events of the source-score choice; not a held-out execution effect.\end{minipage}
+\end{table}

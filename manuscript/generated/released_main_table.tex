@@ -1,0 +1,20 @@
+\begin{table}[t]
+\caption{Navigation outcomes on the published benchmark}
+\label{tab:main}
+\centering\footnotesize\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Map, $K$ & DP & MPRL-R & Released MPRL\\
+\midrule
+$10\times10$, 1 & 95 / 0.05 & 95 / 0.05 & 95 / 0.05\\
+$20\times20$, 1 & 99 / 0.01 & 99 / 0.01 & 99 / 0.01\\
+$40\times40$, 1 & 100 / 0.00 & 100 / 0.00 & 100 / 0.00\\
+$40\times40$, 2 & 96 / 0.05 & 97 / 0.04 & 97 / 0.04\\
+$40\times40$, 4 & 88 / 0.13 & 90 / 0.11 & 90 / 0.11\\
+$40\times40$, 6 & 83 / 0.21 & 87 / 0.15 & 87 / 0.15\\
+$40\times40$, 8 & 80 / 0.23 & 71 / 0.51 & 73 / 0.47\\
+$40\times40$, 10 & 84 / 0.20 & 62 / 0.55 & 63 / 0.53\\
+\bottomrule
+\end{tabular}
+\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize Entries give collision-free goal success (\%) / mean collision events. Each row contains 100 paired trials with common forecasts and executions.\end{minipage}
+\end{table}

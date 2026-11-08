@@ -1,0 +1,2 @@
+# Preserve the unmodified vendor class, including its original line endings.
+manuscript/IEEEtran.cls -text -whitespace

@@ -35,3 +35,37 @@ htmlcov/
 /comparison_cache/
 /comparison_runs/
 /research_candidates/
+
+# Local experiment results and working reports.
+/comparison_speedup.json
+/SCORE98_PROGRESS.md
+/reports/
+/manuscript/data/
+/manuscript/analysis/
+/manuscript/paper_review.md
+/manuscript/revision_response.md
+/manuscript/SHA256SUMS
+
+# LaTeX build output. Keep .tex, .bib, .cls and the paper's required assets.
+*.aux
+*.bbl
+*.blg
+*.log
+*.out
+*.toc
+*.lof
+*.lot
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.xdv
+*.bcf
+*.run.xml
+
+# Retain table/macro sources used by the paper, excluding analysis exports.
+/manuscript/generated/*
+!/manuscript/generated/*.tex
+
+# These figure PDFs are LaTeX inputs; rendered manuscript PDFs stay ignored.
+!/manuscript/figures/density_results.pdf
+!/manuscript/figures/revision_maps.pdf
