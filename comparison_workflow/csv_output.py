@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+from collections import Counter
 import json
 import math
 from pathlib import Path
@@ -24,6 +25,7 @@ FIELDNAMES = (
     'mean_selection_time_s', 'mean_shared_forecast_time_s',
     'timing_mode', 'timing_source', 'timing_scope',
     'no_path_trials', 'over_budget_trials', 'incomplete_path_trials',
+    'planning_failure_trials', 'planning_failure_reasons_json',
     'no_complete_candidate_trials', 'mprl_repair_diagnostics_json',
     'episodes', 'forecast_scenarios', 'candidate_limit', 'first_seed', 'last_seed',
     'shortest_path_steps', 'mean_completed_path_steps',
@@ -234,6 +236,9 @@ def write_comparison_csv(target, rows, manifest) -> list[dict]:
                 'over_budget_trials': physical['failure_counts']['over_budget'],
                 'incomplete_path_trials': physical['failure_counts']['incomplete_path'],
             }
+            failures = [result.get('provenance', {}).get('planning_failure') for result in results]
+            failures = [failure for failure in failures if failure]
+            record['planning_failure_trials'] = len(failures)
             record['no_complete_candidate_trials'] = sum(bool(
                 result.get('provenance', {}).get('no_complete_candidate')) for result in results)
             diagnostics = [result.get('provenance', {}).get('repair_diagnostics', {})
@@ -247,6 +252,9 @@ def write_comparison_csv(target, rows, manifest) -> list[dict]:
                     'min': min(values), 'mean': statistics.mean(values), 'max': max(values)}
             record['mprl_repair_diagnostics_json'] = json.dumps(aggregate,
                 sort_keys=True, separators=(',', ':'))
+            record['planning_failure_reasons_json'] = json.dumps(dict(Counter(
+                f"{failure['stage']}/{failure['exception']}/{failure['state_kind']}: {failure['message']}"
+                for failure in failures)), sort_keys=True, separators=(',', ':'))
             record['overall_score_status'] = _score_status(record, config)
             if record['status'] == 'complete' and shortest is None:
                 record['overall_score_status'] = 'geometry_unavailable'

@@ -1,0 +1,15 @@
+\begin{table}[t]
+\caption{Overall outcomes and allocated planning cost}
+\label{tab:aggregate}
+\centering\footnotesize\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Method & Success (\%) & Goal (\%) & Events & Plan (s)\\
+\midrule
+DP & 90.625 & 100.000 & 0.1100 & 0.049\\
+MPRL-R & 87.625 & 100.000 & 0.1775 & 0.355\\
+Released MPRL & 88.000 & 100.000 & 0.1700 & 0.204\\
+\bottomrule
+\end{tabular}
+\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize 800 trials per method. Goal denotes completion. Planning cost includes forecasting; released MPRL uses a later timing batch (Section~\ref{sec:timing}).\end{minipage}
+\end{table}

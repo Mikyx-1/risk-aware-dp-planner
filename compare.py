@@ -21,10 +21,10 @@ def main():
     from comparison_workflow.csv_runner import run_csv_study
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--algorithm', default='dp', help='dp, file.py:plan or package.module:plan')
-    parser.add_argument('--suite', choices=('grid', 'paper', 'table5', 'extended'), default='grid',
-        help='grid: map sizes × K (default); paper: original eight published settings')
-    parser.add_argument('--maps', help='Comma-separated map sizes: 10,20,40 (grid suite only)')
-    parser.add_argument('--humans', help='Comma-separated K values (1..10), for grid or table5')
+    parser.add_argument('--suite', choices=('grid', 'paper', 'table5', 'extended', 'scaled'), default='grid',
+        help='grid: map sizes × K (default); paper: original eight settings; scaled: generated 50×50/100×100 warehouses')
+    parser.add_argument('--maps', help='Comma-separated map sizes: 10,20,40 for grid; 50,100 for scaled')
+    parser.add_argument('--humans', help='Comma-separated K values (1..10), for grid, table5 or scaled')
     parser.add_argument('--layout-seeds', help='Comma-separated human-layout seeds (grid only; default: 20261107)')
     parser.add_argument('--rounds', type=int, default=100, help='Paired trials per configuration (default: 100)')
     parser.add_argument('--workers', default='auto',
@@ -42,6 +42,8 @@ def main():
     parser.add_argument('--baseline-cache', type=Path,
         help='Optional baseline cache; reused timings are labeled historical in the CSV')
     parser.add_argument('--no-cache', action='store_true', help='Recompute all baselines for fresh timing measurements')
+    parser.add_argument('--baseline-failures', choices=('abort', 'record'), default='abort',
+        help='abort (default), or record documented MPRL missing-Q failures as unsuccessful no-path trials')
     parser.add_argument('--output', type=Path, help='Output .csv file; existing files are never overwritten')
     parser.add_argument('--score-weights',
         help='Five comma-separated weights: safe success, completion, collision avoidance, path efficiency, planning efficiency (default: 0.50,0.15,0.25,0.09,0.01)')

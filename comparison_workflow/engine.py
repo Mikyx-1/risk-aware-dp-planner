@@ -118,7 +118,7 @@ def _trial_cache(problem, seed, config, base):
     identity = {'author_sources': coverage(config.get('baseline_source_dir')),
         'source_helpers': base.implementation_hashes(config.get('baseline_source_dir')),
         'harness': {name: digest(Path(__file__).parent/name) for name in
-                    ('engine.py', 'core.py', 'paper_baselines.py')},
+                    ('engine.py', 'core.py', 'paper_baselines.py', 'mprl_failures.py')},
         'python': sys.version, 'numpy': np.__version__}
     backend = config.get('mdp_backend', 'native')
     if backend == 'native':
@@ -126,6 +126,7 @@ def _trial_cache(problem, seed, config, base):
             ('mdp_native.py', 'mdp_acceleration_kernel.cpp')}
     parameters = {**problem.baseline_config(), 'candidates': config['candidates'],
                   'mdp_backend': backend,
+                  'baseline_failures': config.get('baseline_failures', 'abort'),
                   'mprl_variant': config.get('mprl_variant', 'repaired')}
     from .reference import mprl_metadata
     parameters['world_protocol'] = mprl_metadata(parameters['mprl_variant'])['world_protocol']
@@ -248,6 +249,9 @@ def run_trial(k, seed, config, output):
     base.SOURCE['time'] = clock
     literal_evaluate = load_definitions(config.get('baseline_source_dir'))['Evaluation_collision_with_human']
     base.CONTEXT = {'seed': seed, 'phases': {}}
+    if variant == 'released' and config.get('baseline_failures', 'abort') == 'record':
+        from .mprl_failures import install_missing_q_guard
+        install_missing_q_guard(base.SOURCE, problem, context)
     simulate = base.SOURCE['MultiHumanSimulator'].simulate
 
     def forecast_with_cpu(simulator, *args, **kwargs):
@@ -281,8 +285,9 @@ def run_trial(k, seed, config, output):
             uses_shared_forecasts=uses_forecasts,
             planning_wall_seconds=candidate['selection_wall_seconds']+allocated_wall,
             planning_cpu_seconds=candidate['selection_cpu_seconds']+allocated_cpu)
+        failure = context.get('mprl_planning_failure')
         no_candidate = bool(context.get('mprl_no_complete_candidate'))
-        mprl = normalize_result(None if no_candidate else original_path, problem)
+        mprl = normalize_result(None if failure or no_candidate else original_path, problem)
         if len(clock.calls) != 2:
             raise AssertionError('MPRL planning timer boundaries changed')
         mprl.update(planning_wall_seconds=clock.calls[1][0]-clock.calls[0][0],
@@ -304,6 +309,12 @@ def run_trial(k, seed, config, output):
             mprl['provenance']['no_complete_candidate'] = True
         if 'mprl_repair_diagnostics' in context:
             mprl['provenance']['repair_diagnostics'] = context['mprl_repair_diagnostics']
+        if failure:
+            failed_wall, failed_cpu = context['mprl_failure_clock']
+            mprl.update(planning_wall_seconds=failed_wall-clock.calls[0][0],
+                planning_cpu_seconds=failed_cpu-clock.calls[0][1],
+                provenance={**variant_metadata, 'planning_failure': failure,
+                    'timing_scope': 'Training and attempted generation until the source exception; common forecast continuation excluded'})
         selected = {'mprl': mprl, 'candidate': candidate}
         for method in ('astar', 'mdp', 'rrt'):
             parameters = problem.baseline_config()
@@ -421,6 +432,8 @@ def run_study(config, output, *, trial_runner=None, availability=None):
     config.setdefault('candidates', 2000)
     config.setdefault('horizon', 80)
     config.setdefault('seed', 20261105)
+    if config.get('baseline_failures', 'abort') not in ('abort', 'record'):
+        raise ValueError('Baseline failure policy must be abort or record')
     if any(type(config[n]) is not int or config[n] < 1 for n in
            ('workers', 'rounds', 'scenarios', 'episodes', 'candidates', 'horizon')):
         raise ValueError('Study counts and budgets must be positive integers')

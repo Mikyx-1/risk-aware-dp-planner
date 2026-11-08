@@ -1,0 +1,15 @@
+\begin{table}[t]
+\caption{Matched exact implementations over the reset study}
+\label{tab:exact}
+\centering\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{lrrr}
+\toprule
+Method & Select (ms) & Total (ms) & RSS (MiB)\\
+\midrule
+DP & 0.588 & 37.597 & 32.53--33.88\\
+TE-Dijkstra & 4.245 & 41.254 & 36.27--48.37\\
+\bottomrule
+\end{tabular}
+\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize Selector includes independent event-cost construction, layout and search. Forecast-inclusive time adds fresh model setup, simulation and coordinate conversion. Imports and native compilation are excluded. RSS is the absolute VmHWM range across six fresh selection-worker cases (inputs included; forecasting workspace excluded). Python Dijkstra versus native C++ DP is an implementation comparison.\end{minipage}
+\end{table}

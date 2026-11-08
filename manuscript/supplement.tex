@@ -1,0 +1,161 @@
+\documentclass[conference,letterpaper]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{proposition}{Proposition}
+\newcommand{\ind}{\mathbf{1}}
+\newcommand{\E}{\mathbb{E}}
+\input{generated/numbers}
+\input{generated/revision_numbers}
+
+\title{Supplementary Material: Exact Empirical-Risk Dynamic Programming for Fixed-Route Navigation}
+\input{authors}
+\begin{document}
+\maketitle
+
+This supplement describes the baseline implementations, evaluation protocols, and additional experiments used to examine event accounting, candidate coverage, prediction sensitivity, and computational cost. The 800-trial benchmark comparison and released-MPRL replay share forecast and execution worlds. The procedural-map experiments, scaled warehouse maps, and larger-map resource measurements use separate experimental designs; we report their outcomes and timings separately.
+
+\section{Recovered Implementations and Repairs}
+MPRL combines tabular Q-learning, multi-path generation, geometric redundancy filtering, stochastic prediction, and candidate scoring~\cite{long2025}. Its learner uses static map rewards, while forecast human risk determines the final selection. The candidate set therefore links the learning and rollout stages to the routes available for risk evaluation.
+
+Table~\ref{tab:methods} summarizes the evaluated methods. The A*, MDP, and RRT* implementations come from historical snapshots of the authors' public repository~\cite{authorcode}. The recovered A* and RRT* use static geometry and omit the human-risk costs described in the source article. Their provenance establishes the code being evaluated, although the snapshots have not been verified as the generators of the article's final tables. We report them as implementation references. An author DQN implementation could not be identified, so no DQN result is reported.
+
+\begin{table}[t]
+\caption{Baseline implementations and exact reference solvers}
+\label{tab:methods}
+\centering\footnotesize
+\begin{tabular}{p{0.18\columnwidth}p{0.72\columnwidth}}
+\toprule
+Method & Implementation and decision rule\\
+\midrule
+MPRL & Released learner, generator, SIM filtering and marginal-product score; evaluated under shared-world replay.\\
+A* & Recovered static-grid shortest-path implementation.\\
+MDP & Recovered human-penalized Q-learning; state is robot cell, excluding time and human state; 4000 episodes and equivalent native training.\\
+RRT* & Recovered grid implementation; at most 5000 iterations, goal-sampling rate 0.1, radius 3.0; stops on a connectable goal.\\
+MPRL-R & Source learning and risk score; repaired candidate generation and geometric SIM filtering.\\
+DP & Exact time-expanded search using stable-identity event costs.\\
+TE-Dijkstra & Independently built stable-identity costs and exact cell--time heap search; matched objective and deadline.\\
+DQN & Unavailable author implementation; no measured result.\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Released and Repaired MPRL}
+We evaluate two MPRL variants. Released MPRL preserves the source planner, and MPRL-R repairs anchor-action reuse, legal-action handling, move-deadline accounting, candidate bookkeeping, and empty-candidate handling. Its SIM filter also checks the final remaining candidate and uses the correct dimensions for rectangular borders. Both variants are evaluated on the same worlds: MPRL-R in the 800-trial sequential batch and released MPRL through verified replay. A trial with no complete candidate remains a planning failure; neither variant receives a route from DP or A*. Both generators prohibit spatial revisits, while DP can return to a cell at a different time.
+
+The evaluation protocol separates planning, forecasting, and execution random streams. Released-MPRL replay reconstructs the retained forecasts and executions and checks their hashes and outcomes before evaluating its routes. Earlier measurements under the released planner's coupled-randomness protocol are kept separate because they do not share these worlds. Although the source article's formulation includes a robot wait action, the recovered robot code uses four cardinal moves; all methods use that executable action set.
+
+\subsection{Independent Matched Exact Reference}
+We implement time-expanded Dijkstra (TE-Dijkstra) without importing the DP recurrence or its histogram builders. It aggregates occupancy and same-human reverse transitions directly from the raw forecast array into sparse event dictionaries. A heap orders labels by integer event count and then time. With nonnegative transition costs, the first goal label removed from the heap has the same minimum empirical count and earliest optimal arrival as the proposition in the main paper. An independent obstacle-distance search prunes labels that cannot reach the goal before the deadline. Equal-cost, equal-arrival routes can differ because the two solvers use different remaining tie rules.
+
+For a small-instance no-revisit ablation, TE-Dijkstra augments each label with its complete visited-cell set. Merging those labels using cell and time alone would be invalid: different histories leave different future cells available. This exact restricted solver can have exponentially many labels and is used only to isolate temporal revisits, not as a scalable alternative to ordinary cell--time search.
+
+\subsection{Implementation Conventions}
+The DP library also supports waiting, although the benchmark uses cardinal moves only. For a wait at cell $u$, the occupancy and swap conditions overlap, so their union has cost $A_t(u)$ in the main paper's notation. Waiting removes the parity restriction, and the library uses the dense solver for this option. The dense solver also provides a fallback when the optional native backend cannot be compiled. Forecast trajectories can be encoded as integer cell indices to construct event histograms without expanding coordinate pairs. Remaining DP ties follow the incoming action order up, down, left, right; this gives deterministic routes without asserting a forward lexicographic order over complete paths.
+
+The released MPRL scorer includes occupancy at time zero, whereas DP counts transitions beginning with the first move. The time-zero term is constant across candidate routes because they share a start, and it is zero for the benchmark's distinct robot and human starting positions. This convention therefore does not account for the measured route-selection differences.
+
+\section{Experimental Protocol}
+\subsection{Configurations and Planning Budgets}
+The benchmark study uses the eight published configurations: one crossing human on each of the $10\times10$, $20\times20$, and $40\times40$ maps, followed by $K=2,4,6,8,10$ on the $40\times40$ warehouse using the published human ordering. The one-human $40\times40$ setting has a different human layout from the multi-human series and is shown separately from the density curve.
+
+Each configuration has 100 paired trials, totaling 800 common executions and 4000 available-method outcomes. Every trial retains 2000 forecast scenarios, 4000 Q-learning episodes, and a 2000-candidate generation limit. Learning parameters are $\alpha=0.7$, $\gamma=0.9$, and $\epsilon=0.7$. Deadlines are 20, 40, and 80 moves. No forecast-budget reduction, fallback route, waiting, or online replanning is introduced. Configuration-specific trial-seed ranges begin from base seed 20261105; exact ranges and source hashes are retained with the data.
+
+\subsection{Motion Model and Information Separation}
+The source motion model uses goal-biased stochastic cardinal movement and waiting, local multi-human occupancy restrictions, priority ordering, and absorbing human goals~\cite{long2025,authorcode}. We preserve its implementation semantics. Human positions restart for each scenario, but backtracking memory and priority order carry between scenarios. Thus these are sequential scenarios, not independent rollouts from a fully reset hidden state. Finite-sample optimization remains exact, but an i.i.d. Monte Carlo generalization claim would require additional assumptions.
+
+All robot routes are fixed before the held-out execution is generated. DP and MPRL-R use the same forecast ensemble. Private RNG streams isolate each planner, common forecasting, and common execution. The execution simulator retains the hidden state reached after forecasting, while its motion innovations use a separately derived seed. This avoids execution-future leakage without claiming a wholly independent reset distribution. Every method in a trial is scored on that same human future. Humans do not respond to the selected robot route.
+
+\subsection{Endpoints, Failures, and Uncertainty}
+Primary reported endpoints are collision-free goal success, goal completion, and mean stable-identity physical collision events. Stable identity matters because the source simulator can reorder its human list: matching different people by list index can create false swap events. The original source-evaluator results remain in the data as secondary endpoints.
+
+No-path, incomplete, and over-deadline trials remain in success denominators. A method that never moves can record zero collision events while providing no useful service; event counts are always interpreted with completion. Travel length is reported in moves among completed routes. No post-arrival exposure is counted.
+
+We estimate DP--MPRL-R differences by resampling paired outcomes within each configuration, retaining 100 trials per stratum and forming 10000 percentile-bootstrap replicates with seed 20261107. The reported 95\% intervals are exploratory, endpoint-wise, and unadjusted for multiple comparisons. They describe variability conditional on the tested configurations and motion model.
+
+\subsection{Timing and Validation}
+The benchmark study uses one worker on an Intel Core i5-12400F with 6 physical cores and 12 logical CPUs, Linux, Python 3.12.9, NumPy 2.3.3, and GCC 13.3.0. Compiled kernels are prepared before planning timers. Measurements were collected under ambient system load without exclusive CPU ownership. MDP uses a source-equivalent native trainer with all 4000 episodes.
+
+DP planning cost is the sum of measured forecast allocation, coordinate conversion, simulator setup, and DP selection. It is not a direct standalone timer. MPRL-R includes its learner setup, training, generation, filtering, forecasting, and selection. Recovered baselines include planner construction, training where applicable, and route generation; source loading and environment construction are excluded. Selection-only and shared-forecast components are retained, preventing graph-search speed from being confused with full planning cost.
+
+The retained baseline validation record comprises 36 standalone planner tests and 240 comparison-workflow tests; additional validation runs are documented with the accompanying source. Coverage includes exhaustive small-grid route enumeration, temporal dependence, reverse-edge identity, terminal goals, deadlines, encoded counts, native/dense parity, waiting, fallback behavior, RNG continuation, repaired generation, source/native Q-value parity over 4000 episodes, independent exact search, full scenario resets, scorer parity, procedural connectivity, clustered inference, and memory/timing preparation. These checks establish implementation consistency; predictive validity requires evidence about the motion model itself.
+
+\section{Secondary Results on Published Configurations}
+The following tables and figure report the five-method sequential benchmark batch, including the recovered secondary baselines. Released-MPRL replay is reported in the main paper, with its separate timing allocation. Here, A* and RRT* serve as geometric references because the recovered implementations omit the human-risk costs described in the source article.
+
+\input{generated/main_table}
+\input{generated/aggregate_table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/density_results.pdf}
+\caption{Original sequential five-method comparison on the $40\times40$ series, $K=2,4,6,8,10$, with 100 paired trials per point. Events use stable human identities. Time includes each method's declared planning scope; DP includes shared forecasting. Connecting lines are descriptive.}
+\label{fig:density}
+\end{figure*}
+
+\section{Archived Scaling Extensions}
+To examine the same warehouse geometry at larger dimensions, two archived experiments enlarge the pinned $40\times40$ map to $50\times50$ and $100\times100$ by endpoint-aligned nearest-neighbor scaling, preserving the first ten published human pairs. These generated extensions preserve the map family rather than introducing independent layouts. Deadlines are 100 and 200 moves; shortest routes are 98 and 198 moves. Each extension has 100 paired trials, sequential timing measurements, and the same shared-world protocol used for MPRL-R. The measurements were collected at a different source version from the main benchmark, so their timing and uncertainty estimates are reported separately.
+
+\input{generated/scaled_table}
+
+On the $50\times50$ extension, DP reaches the goal in every trial, succeeds collision-free in 93\%, and averages 0.07 events. MPRL-R completes every trial, succeeds in 67\%, and averages 0.44 events. On $100\times100$, DP completes all trials without an observed collision; MPRL-R finds no complete candidate in all 100 trials. Its zero event count is therefore a failure-to-plan outcome. No implementation exception or fallback rescue is recorded in those MPRL-R trials.
+
+The apparent improvement in DP safety on larger maps should not be read as a general benefit of increasing problem size. Human count remains ten, geometry and travel distances change by scaling, and all deadlines retain only two moves of slack. Zero observed collisions on 100 executions also does not imply zero population collision probability.
+
+\section{Event Accounting and Candidate Selection}
+\subsection{Evaluation and Scoring Controls}
+An evaluator-only audit holds the original 800 routes and executions fixed (Table~\ref{tab:evaluator}). Replacing changing list indices with stable human identities increases the total detected events from 82 to 88 for DP and from 131 to 142 for MPRL-R. It changes five DP and nine MPRL-R successes to failures, yielding 725 and 701 collision-free goals respectively. Thus the observed success gap changes from 2.50 to 3.00 percentage points through accounting alone. This is distinct from an improvement produced by selecting a different route. No overcount is observed in these frozen trials, although an index-based match can in general create or omit swap events.
+
+\input{generated/evaluator_audit_table}
+
+A separate 30-pair generator audit uses ten seeds each on the published $10\times10$, $20\times20$, and ten-human $40\times40$ configurations. Both variants receive copies of the same 4000-episode Q table and the same initial generation RNG state, with a cap of 128 candidates. Both return 128 valid routes in every pair; neither has an observed exception, deadline violation, or action-list length mismatch. Candidate pools differ in all 30 pairs, with 2057 common routes out of 5623 in the paired unions. This audit establishes changed coverage, not a completion advantage for the repair bundle.
+
+On the same repaired candidate pools and 256 source-carryover forecast scenarios, changing only the score and holding the deterministic secondary keys fixed changes the selected route in 10 of 30 pairs. Eight pairs have strictly lower empirical event counts; the mean reduction is 0.00234 events per route (Table~\ref{tab:repair}). Repairing only omitted final goal occupancy changes no selection in this audit. These results quantify objective and implementation consequences without treating a different risk objective as a coding defect or asserting an execution-safety gain.
+
+\input{generated/repair_audit_table}
+
+\section{Reset Worlds and Procedural Maps}
+The procedural-map experiments test the planners with independently initialized forecast scenarios and executions. Rooms with doorways, alternating slalom barriers, and scattered blocks provide structurally distinct map families, with independently sampled robot endpoints and human start/goal pairs. The design crosses sides 12 and 18, human counts rounded from 2\% and 6\% of traversable area, deadline slack 2 and 8, and forecast budgets 64 and 256. Twenty scene seeds per family/side/density yield \RevisionClusters\ independent scene clusters and \RevisionPlans\ planning records. Human counts range from \RevisionMinHumans\ to \RevisionMaxHumans. Geometry connectivity is checked before experiments, with no rejection based on planner outcomes. Figure~\ref{fig:revision-maps} shows predetermined first-seed examples.
+
+Every forecast scenario initializes backtracking memory and human priority order afresh. Executions come from separately constructed simulators; no state reached during forecasting is inherited. All routes at both forecast budgets are selected before the corresponding execution batches are generated. Each route faces 16 common reset futures per condition. The matched model uses stochastic weighting factor 0.1. A parametric mismatch uses factor 0.2; a structural sensitivity adds independent per-scenario joint human pauses with probability 0.25 at each step, time-changing the matched joint trajectory while preserving legal moves and stable identities. These are synthetic misspecification tests, not calibration to observed people.
+
+We compare native DP, TE-Dijkstra, and MPRL-reset: the source Q learner (4000 episodes), repaired generator (256-candidate cap), repaired SIM ($\beta=0.2$), and released marginal-product score on complete reset forecasts. MPRL-reset differs from MPRL-R's source-carryover protocol and uses a smaller candidate budget than the original study; its results are not pooled with those 800 trials. Pool-count rescores the identical filtered candidates with stable-ID events, holding the seeded uniform tie procedure fixed. Raw-pool-count also removes geometric filtering. Exact solvers have the same objective and deadline but independent remaining tie rules. We retain completion and execution event counts separately from collision-free success.
+
+Intervals use 3000 paired percentile-bootstrap replicates, resampling scene clusters within fixed family/side/density strata. Reused slack/budget conditions, common execution batches, and mismatch conditions remain within each cluster. The intervals are exploratory, conditional on the procedural families, and unadjusted for multiple comparisons. Different density conditions use independently generated scenes; they are not paired causal estimates of adding humans to a fixed scene.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/revision_maps.pdf}
+\caption{Predetermined first-seed examples from the three new map families (side 18, density 6\%, slack 8, 256 forecasts). Lines show selected fixed routes; gray markers show human starts. These illustrations were selected by seed and configuration, not outcome.}
+\label{fig:revision-maps}
+\end{figure*}
+
+\input{generated/revision_outcomes_table}
+\input{generated/revision_sweep_table}
+
+\subsection{Matched Optima and Mechanism Evidence}
+DP and TE-Dijkstra agree on integer event-count optimum and earliest optimal arrival in all \RevisionPlans\ planning records. Table~\ref{tab:exact} reports their implementation costs. Small differences in realized success are possible because equally optimal routes can differ; agreement of the empirical objective does not imply identical future outcomes.
+
+DP strictly improves the filtered candidate pool's optimum in \RevisionCoverageImprovements\ of \RevisionPlans\ records. Rescoring alone changes \RevisionScoreChanges\ selected routes, yet its matched-world success difference relative to MPRL-reset is $-0.04$ percentage points, with paired interval $[-0.34,0.27]$. Thus better empirical scoring on a fixed candidate pool need not improve collision-free success. The selected DP route revisits a cell in \RevisionRevisitPlans\ records. In \RevisionRevisitTrials\ small crossing-corridor trials, exact search with visited-set labels shows a strictly lower forecast event count when revisits are allowed in \RevisionRevisitImprovements\ cases, with mean reduction \RevisionRevisitReduction. These tiny examples isolate the mechanism; they do not quantify its share of the broad-study advantage or establish its population benefit.
+
+Under matched reset motion, DP attains \ResetDP\ success versus \ResetMPRL\ for MPRL-reset, a \ResetGain\ percentage-point difference with interval \ResetCI. At the denser 6\% setting, the difference is 12.33 points with interval $[9.69,15.00]$, supporting a crowded-setting advantage on these new maps. With factor misspecification, success is \MismatchDP\ versus \MismatchMPRL, and the difference shrinks to \MismatchGain\ points (\MismatchCI). Under joint pauses the difference is \PauseGain\ points (\PauseCI). Exact finite-sample search therefore does not eliminate prediction sensitivity.
+
+\input{generated/revision_exact_table}
+
+\section{Larger Maps, Slack, and Process Memory}
+To measure resource use as map size and deadline slack increase, we independently generate random-obstacle, room, and warehouse maps at sides 24, 48, and 72, with human count proportional to traversable area (target 1\%), slack 2, 8, and 24, and 64 or 256 forecasts. All 54 conditions agree between the exact solvers on forecast content, optimum count, and earliest arrival. Each method runs in a fresh process, with alternating order. Direct pipeline timers cover model construction, reset simulation, coordinate conversion, and selection; imports and native preparation are excluded.
+
+Peak process memory is measured with Linux \emph{VmHWM}, whose address-space high-water resets when the fresh worker program is loaded. The process-lifetime \emph{ru\_maxrss} can retain a launcher's earlier high-water value and is retained only as a diagnostic. We report absolute peaks, including interpreter, NumPy, common inputs, and native allocations; subtracting two high-water marks would not measure incremental allocation. Table~\ref{tab:revision-scaling} reports the larger-budget results and DP layout states alongside Dijkstra expansions. The Python-versus-C++ comparison measures these implementations, not an algorithm-only speedup. These single-layout cases characterize resource sensitivity, not asymptotic complexity or collision-free success on large maps. Cleared perimeters and boundary endpoints permit perimeter routes and limit environmental difficulty.
+
+\input{generated/revision_scaling_table}
+
+\section{Interpretation}
+The accounting controls distinguish changes in event detection from changes in route selection. The reset-world and candidate-pool experiments then examine how scoring, route coverage, and forecast error affect performance. Together with the resource measurements, they explain where exact empirical optimization is useful and which costs remain sensitive to the model and planning horizon. All experiments use synthetic motion; transferring their results to physical robots would also require validating prediction and collision geometry.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+\end{document}

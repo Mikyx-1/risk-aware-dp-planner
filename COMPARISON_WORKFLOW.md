@@ -10,12 +10,18 @@ The command retains the requested configuration CSV, a companion
 `<stem>_overall.csv` ranking, and `<stem>_metric.json` scoring settings.
 Each configuration row describes one planner on one map/human configuration.
 Our DP is compared with recovered author A*, MDP,
-RRT* and released MPRL. DQN rows are explicitly marked unavailable because its
+RRT* and **MPRL (repaired)** by default. Select `--mprl-variant released` to
+reproduce the original implementation behavior. DQN rows are explicitly marked unavailable because its
 author implementation has not been identified; their measurements remain blank.
 
 The default `--suite grid` runs **18 map × human-count combinations**:
 10×10, 20×20 and 40×40, each with K=1,2,4,6,8,10. Every combination uses
 100 paired trials, for 1800 total. Deadlines are 20/40/80 moves by map size.
+`--workers auto` is the default: up to twelve available CPUs execute independent
+trials, bounded by CPU affinity and the number of scheduled trials. Use
+`--workers 1` for isolated sequential planning timings, or an explicit positive
+worker count to tune throughput and memory use. Progress includes elapsed time,
+worker count and completed trials per second. Smoke mode stays sequential.
 
 These additional experiments use fixed generated human layouts. The default
 layout seed is 20261107; starts/goals are distinct connected traversable cells
@@ -50,6 +56,46 @@ Existing output files are never overwritten. Omitting `--output` creates a
 Markdown are temporary and removed after the command; the metric settings
 JSON is retained alongside the two CSVs. Explicit source and
 baseline caches may persist separately.
+
+## MPRL implementation repair
+
+The default `--mprl-variant repaired` is a separately identified implementation
+of the recovered MPRL method. The verified author source cache is never edited.
+`--mprl-variant released` retains the source-equivalent adapters and original
+random-stream protocol for reproducing historical runs.
+
+The repair applies a branch action only at its selected anchor, validates legal
+transitions, initializes missing legal Q entries to the learner's zero default,
+keeps action sequences aligned with accepted moves, and measures deadlines in
+moves. Only complete routes within the deadline enter the returned candidate
+set. Candidate queues track explored branches and respect the configured cap.
+An empty candidate set becomes an ordinary unsuccessful no-path trial instead
+of an exception or an incomplete route presented as a candidate.
+
+Training keeps the released learner's actual until-goal episode semantics and
+the configured episode count. Its nominal 100-step counter never advanced in
+the author implementation; imposing that cap would prevent a 198-move route
+from reaching the goal during training. The repair checks reachability before
+training so disconnected tasks cannot trap that loop. It does not add learned
+values, increase training budgets or use a different planner to supply a route.
+The MPRL geometric filter retains its selection rule, with repairs for the
+unprocessed final candidate and rectangular-grid border coordinates. Its
+risk-selection objective is retained.
+
+In repaired runs, forecast and execution RNGs use separate derived seeds,
+independent of training and candidate-generation draws. All methods see the
+same forecasts and execution tape, generated only after their routes are fixed.
+Simulator carryover behavior is retained. These worlds differ from historical
+released-mode runs with the same numeric seed; use a fresh repaired run to
+compare methods. Variant, protocol, repair hashes and diagnostics are recorded.
+MPRL timing also includes construction of its legal-action cache and human
+simulator, matching the scope of MDP construction. Shared forecasting charges
+DP for human-simulator setup as well.
+
+These repairs support a controlled comparison with the declared implementations.
+They do not turn recovered A*/RRT* into the manuscript's risk-aware versions or
+supply the missing author DQN. A ranking must identify those limitations and
+must not use the old crashing MPRL runs as evidence of algorithmic superiority.
 
 ## Overall metric
 
@@ -128,6 +174,9 @@ python compare.py --suite table5 --humans 4,8,10 --output selected.csv
 
 # Parallel quality runs label timing as diagnostic.
 python compare.py --workers 4 --output parallel_quality.csv
+
+# Isolated sequential implementation timings.
+python compare.py --workers 1 --output sequential_timing.csv
 ```
 
 Defaults retain 2000 human forecasts, 4000 Q-learning episodes, a 2000-candidate
@@ -142,7 +191,7 @@ column identifies the backend. Compilation is cached locally and excluded
 from per-method planning timers. To execute the unchanged, slower Python
 learner for reference checks, pass `--mdp-backend python`.
 
-A local sequential benchmark, one full-setting input per paper configuration,
+An earlier sequential MDP benchmark, one full-setting input per paper configuration,
 measured 451.46 seconds for the original comparison and 15.60 seconds for the
 native comparison (28.95× overall; every configuration exceeded 10×). All five
 routes/scores, forecasts and execution tapes matched exactly, as did all MDP Q
@@ -156,12 +205,55 @@ took 16.66 seconds, or 27.09× faster than the original trial total.
 To run a fresh paired timing check locally (the original backend is slow):
 
 ```sh
-time python compare.py --suite paper --rounds 1 --mdp-backend python --output original_timing.csv
-time python compare.py --suite paper --rounds 1 --mdp-backend native --output native_timing.csv
+time python compare.py --suite paper --rounds 1 --workers 1 --mdp-backend python --output original_timing.csv
+time python compare.py --suite paper --rounds 1 --workers 1 --mdp-backend native --output native_timing.csv
 ```
 
 Both commands retain the full training/forecast settings and use the same
 seeds. The default comparison still runs 100 trials per configuration.
+
+Implementation optimizations avoid copying immutable candidate paths, cache
+fixed Q-table decisions and transitions, encode SIM candidates once, and generate
+the exact Python MT19937 forecast stream
+inside the native kernel instead of building and replaying unused draws.
+MDP avoids discarded intermediate path buffers, while source loading reuses
+compiled code with fresh namespaces. Execution clones copy mutable state and
+reuse read-only geometry. All seeded algorithms and scoring rules are retained.
+
+To compare an original checkout with this implementation using full planning
+budgets and exact per-trial output checks:
+
+```sh
+python benchmark_comparison.py --before-root /path/to/original/checkout \
+    --rounds 10 --workers auto --output comparison_speedup.json
+```
+
+This runs 180 paired trials per variant across all 18 grid configurations:
+original sequential, optimized sequential, then optimized parallel. It compares
+all paths, forecast hashes, execution-tape arrays, statuses and scores exactly.
+The elapsed study time includes preparation, pool startup and reports; Python
+startup and equivalence checks are outside the timer. Native compilation is
+cached locally; cold first-run compilation adds setup time. No result cache is
+used. Short runs and machines with fewer CPU cores have smaller speedups.
+
+On an Intel i5-12400F (6 physical cores, 12 logical CPUs), the original native
+comparison took **123.53 seconds** for those 180 full-budget trials with one
+worker. The optimized automatic 12-worker runs took **10.86 and 10.93 seconds**,
+or **11.30–11.38× faster**, including worker startup and report generation.
+With one worker, the optimized run took **64.92 seconds** (**1.90× faster**);
+the 11× throughput gain combines implementation changes with parallel trials.
+Every checked path, forecast, execution-tape array, status and score matched
+exactly. These measurements used warm compiled kernels, fresh results and no
+baseline result cache. See `comparison_speedup.json` for the recorded settings,
+source identities and measurements; this is a throughput comparison, and the
+parallel per-method planning times remain diagnostic.
+
+The full default CLI also completed all **1800 paired trials**, exporting 90
+available-method rows and 18 explicitly unavailable DQN rows. Its recorded
+trial-loop time was **99.31 seconds**, including worker startup and trial
+preparation but excluding final report/CSV generation and cleanup. All 100
+rounds per configuration, original budgets, seed ranges and fresh timing
+labels were verified in the resulting CSV.
 
 The optional `--baseline-cache PATH` reuses verified baseline quality data. CSV
 rows then label the reused timings as historical. Default runs measure fresh
@@ -239,8 +331,9 @@ network setup. Source bytes are hash-verified before execution.
 A*/MDP come from historical commit `c5e974d4`; RRT* comes from `3bd5a073`, with
 5000 iterations, goal sampling 0.1 and radius 3.0. Recovered A* and RRT* lack the
 human-risk costs described in the manuscript. These are authenticated author
-snapshots, not verified generators of the final published tables. MPRL uses
-validated source-equivalent native adapters, as does MDP training. Missing DQN prevents a claim of
+snapshots, not verified generators of the final published tables. Released MPRL
+uses validated source-equivalent native adapters; the default repaired variant
+is labeled separately. MDP training is source-equivalent. Missing DQN prevents a claim of
 complete reproduction of Table 4. Results remain controlled reruns under the
 declared seeds rather than exact numerical reproduction of unpublished streams.
 

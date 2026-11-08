@@ -90,6 +90,24 @@ class CsvOutputTests(unittest.TestCase):
         self.assertTrue(all(row['overall_score_status'] == 'incomplete'
                             for row in records if row['availability'] == 'available'))
 
+    def test_recorded_baseline_exception_stays_in_denominators_with_reason(self):
+        rows = copy.deepcopy(self.rows)
+        for row in rows:
+            row['shortest_path_steps'] = 18
+        failure = outcome(goal=False, status='no_path')
+        failure['provenance'] = {'planning_failure': {
+            'stage': 'candidate_generation', 'exception': 'KeyError',
+            'reason': 'missing_q_state', 'state_kind': 'obstacle', 'message': '(1, 1)'}}
+        rows[0]['results']['mprl'] = failure
+        record = next(row for row in self.export(rows) if row['method'] == 'MPRL')
+        self.assertEqual(record['completed_trials'], '2')
+        self.assertEqual(record['no_path_trials'], '1')
+        self.assertEqual(record['planning_failure_trials'], '1')
+        self.assertEqual(float(record['goal_completion_pct']), 50.)
+        self.assertEqual(float(record['physical_success_pct']), 50.)
+        reasons = json.loads(record['planning_failure_reasons_json'])
+        self.assertEqual(reasons, {'candidate_generation/KeyError/obstacle: (1, 1)': 1})
+
     def test_inconsistent_geometry_is_rejected(self):
         rows = copy.deepcopy(self.rows)
         rows[0]['shortest_path_steps'] = 18
