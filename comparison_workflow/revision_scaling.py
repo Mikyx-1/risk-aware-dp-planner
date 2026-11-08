@@ -203,7 +203,8 @@ def run(output, *, sides=(24, 48, 72), slacks=(2, 8, 24), scenarios=(64, 256),
                     print(f'{family} side={side} slack={slack} M={count}: exact agreement', flush=True)
     source_files = [Path(__file__), ROOT / 'comparison_workflow/exact_reference.py',
                     ROOT / 'comparison_workflow/_support/forecast_fast.py',
-                    ROOT / 'src/risk_aware_dp/_sparse.py', ROOT / 'src/risk_aware_dp/sparse_kernel.cpp']
+                    ROOT / 'src/risk_aware_dp/_sparse.py', ROOT / 'src/risk_aware_dp/sparse_kernel.cpp',
+                    ROOT / 'src/risk_aware_dp/compact_kernel.cpp', ROOT / 'src/risk_aware_dp/compact_layout.hpp']
     manifest = {
         'protocol': 'independent_geometry_reset_forecast_exact_scaling_v1',
         'seed': seed, 'sides': list(sides), 'slacks': list(slacks),

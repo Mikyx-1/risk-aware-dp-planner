@@ -310,7 +310,8 @@ def source_hashes():
     files = [Path(__file__), ROOT/'comparison_workflow/exact_reference.py',
         ROOT/'comparison_workflow/mprl_repaired.py', ROOT/'comparison_workflow/_support/forecast_fast.py',
         ROOT/'src/risk_aware_dp/planning.py', ROOT/'src/risk_aware_dp/_sparse.py',
-        ROOT/'src/risk_aware_dp/sparse_kernel.cpp']
+        ROOT/'src/risk_aware_dp/sparse_kernel.cpp',
+        ROOT/'src/risk_aware_dp/compact_kernel.cpp', ROOT/'src/risk_aware_dp/compact_layout.hpp']
     from .reference import implementation_hashes
     return {**implementation_hashes(), **{str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}}
 
