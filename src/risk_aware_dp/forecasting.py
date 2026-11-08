@@ -1,7 +1,8 @@
 """Native goal-biased joint human-motion forecasting.
 
-The sequential model retains backtracking state and priority order between
-forecast scenarios, preserving the validated forecasting method.
+The default sequential model retains backtracking state and priority order
+between forecast scenarios. Explicit reset mode restores the default hidden
+state for every scenario while retaining the same human transition rules.
 """
 from __future__ import annotations
 import ctypes
@@ -175,7 +176,7 @@ def load_kernel():
     i32 = np.ctypeslib.ndpointer(dtype=np.int32, flags='C_CONTIGUOUS')
     u32 = np.ctypeslib.ndpointer(dtype=np.uint32, flags='C_CONTIGUOUS')
     f64 = np.ctypeslib.ndpointer(dtype=np.float64, flags='C_CONTIGUOUS')
-    function.argtypes = [ctypes.c_int] * 5 + [i32, i32, f64, i32, i32, i32, i32, u32, ctypes.c_int64, i32, i32, i32, ctypes.POINTER(ctypes.c_int64)]
+    function.argtypes = [ctypes.c_int] * 6 + [i32, i32, f64, i32, i32, i32, i32, u32, ctypes.c_int64, i32, i32, i32, ctypes.POINTER(ctypes.c_int64)]
     function.restype = ctypes.c_int
     function._library = library
     _FUNCTION = function
@@ -191,10 +192,10 @@ def _load_count_kernel():
         i64 = np.ctypeslib.ndpointer(dtype=np.int64, flags='C_CONTIGUOUS')
         u32 = np.ctypeslib.ndpointer(dtype=np.uint32, flags='C_CONTIGUOUS')
         f64 = np.ctypeslib.ndpointer(dtype=np.float64, flags='C_CONTIGUOUS')
-        function.argtypes = ([ctypes.c_int] * 5
+        function.argtypes = ([ctypes.c_int] * 6
                              + [i32, i32, f64, i32, i32, i32, i32, u32,
-                                ctypes.c_int64, ctypes.c_int,
-                                i32, i32, i64, i64, i64, i32, i32,
+                                ctypes.c_int64, ctypes.c_int, ctypes.c_int,
+                                i32, i32, i64, i64, i64, i64, i32, i32,
                                 ctypes.POINTER(ctypes.c_int64)])
         function.restype = ctypes.c_int
         function._library = library
@@ -268,16 +269,29 @@ class HumanForecaster(_GridHumanModel):
                 tuple(range(self.humans)) if human_ids is None else human_ids,
                 saved, mt_state)
 
-    def simulate(self, scenarios=2000, steps=80, *, rng=random, initial_back_points=None, initial_order=None, human_ids=None):
+    def _validate_reset(self, reset_scenarios, back, order):
+        if not isinstance(reset_scenarios, (bool, np.bool_)):
+            raise ValueError('reset_scenarios must be boolean')
+        if reset_scenarios and (np.any(back != -1) or
+                                np.any(order != np.arange(self.humans))):
+            raise ValueError('Independent reset scenarios require default back points and order')
+
+    def simulate(self, scenarios=2000, steps=80, *, rng=random, initial_back_points=None, initial_order=None, human_ids=None, reset_scenarios=False):
         """Generate sequential joint forecasts with reproducible carryover.
 
         `rng` uses Python's standard MT19937 random() stream, supplied by the
         global random module or random.Random. The native kernel generates
         choices on demand and hands the exact consumed state back to `rng`.
         The cached Gaussian value and NumPy RNG are untouched.
+
+        ``reset_scenarios=True`` resets backtracking points to -1 and human
+        priority to identity at the start of EVERY scenario. This is a
+        distinct, explicit independent-world protocol; nondefault initial
+        backtracking points or priority are rejected in that mode.
         """
         scenarios, steps, back, order, human_ids, saved, mt_state = self._simulation_inputs(
             scenarios, steps, rng, initial_back_points, initial_order, human_ids)
+        self._validate_reset(reset_scenarios, back, order)
         function, _ = load_kernel()
         factors = np.full(self.humans, self.factor, dtype=np.float64)
         cells = np.empty((scenarios, steps + 1, self.humans), dtype=np.int32)
@@ -286,17 +300,20 @@ class HumanForecaster(_GridHumanModel):
         max_draws = scenarios * steps * self.humans
         consumed = ctypes.c_int64(0)
         before = time.perf_counter()
-        status = function(scenarios, steps, self.humans, self.grid_size, self.width, self.starts, self.goals, factors, self.neighbors, np.ascontiguousarray(self.degree, dtype=np.int32), back, order, mt_state, max_draws, cells, orders, back_after, ctypes.byref(consumed))
+        status = function(scenarios, steps, self.humans, self.grid_size, self.width, int(reset_scenarios), self.starts, self.goals, factors, self.neighbors, np.ascontiguousarray(self.degree, dtype=np.int32), back, order, mt_state, max_draws, cells, orders, back_after, ctypes.byref(consumed))
         kernel_seconds = time.perf_counter() - before
         if status:
             raise RuntimeError(f'Native human forecast failed, status {status}')
         before = time.perf_counter()
         rng.setstate((saved[0], tuple(map(int, mt_state)), saved[2]))
         restore_seconds = time.perf_counter() - before
-        return HumanForecast(cells, orders, back_after, self.width, self.height, self.goals.copy(), human_ids, consumed.value, kernel_seconds, 0.0, restore_seconds)
+        result = HumanForecast(cells, orders, back_after, self.width, self.height, self.goals.copy(), human_ids, consumed.value, kernel_seconds, 0.0, restore_seconds)
+        result.reset_scenarios = bool(reset_scenarios)
+        return result
 
     def simulate_counts(self, scenarios=2000, steps=80, *, layout, rng=random,
-                        initial_back_points=None, initial_order=None, human_ids=None):
+                        initial_back_points=None, initial_order=None, human_ids=None,
+                        reset_scenarios=False, moments=False):
         """Stream the identical forecasts directly into compact event counts.
 
         ``layout`` is prepared by :func:`risk_aware_dp.prepare_layout`; its
@@ -304,11 +321,24 @@ class HumanForecaster(_GridHumanModel):
         priority/backtracking state are retained. The result's final_order and
         final_back_points vectors allow exact continuation across batches.
         ``build_seconds`` measures the fused forecasting/counting kernel.
+
+        ``reset_scenarios=True`` uses independent reset worlds as documented
+        by :meth:`simulate`. With ``moments=True``, ``transition_sumsq`` has
+        shape ``(layout.n_states, 4)`` and sums the squares of the TOTAL
+        per-scenario vertex-plus-swap event count for each cardinal incoming
+        robot action. It includes within-scenario cross-human correlations;
+        it is not the sum of squared individual indicators. Waiting moments
+        are not represented. No trajectory ensemble is retained.
         """
         from .compact import CompactCounts, CompactLayout
 
         scenarios, steps, back, order, human_ids, saved, mt_state = self._simulation_inputs(
             scenarios, steps, rng, initial_back_points, initial_order, human_ids)
+        self._validate_reset(reset_scenarios, back, order)
+        if not isinstance(moments, (bool, np.bool_)):
+            raise ValueError('moments must be boolean')
+        if moments and scenarios * self.humans ** 2 >= np.iinfo(np.int64).max // 4:
+            raise ValueError('Event second moment exceeds the supported integer range')
         if not isinstance(layout, CompactLayout):
             raise ValueError('layout must be prepared by prepare_layout')
         layout.validate()
@@ -319,6 +349,8 @@ class HumanForecaster(_GridHumanModel):
         function = _load_count_kernel()
         vertex = np.zeros(layout.n_states, dtype=np.int64)
         edge = np.zeros((layout.n_states, 4), dtype=np.int64)
+        transition_sumsq = np.zeros((layout.n_states, 4) if moments else 0,
+                                   dtype=np.int64)
         back_after = np.empty(self.humans, dtype=np.int32)
         order_after = np.empty(self.humans, dtype=np.int32)
         factors = np.full(self.humans, self.factor, dtype=np.float64)
@@ -326,12 +358,14 @@ class HumanForecaster(_GridHumanModel):
         before = time.perf_counter()
         status = function(
             scenarios, steps, self.humans, self.grid_size, self.width,
+            int(reset_scenarios),
             self.starts, self.goals, factors, self.neighbors,
             np.ascontiguousarray(self.degree, dtype=np.int32), back, order,
             mt_state, scenarios * steps * self.humans,
-            1 if layout.allow_wait else 2,
+            1 if layout.allow_wait else 2, int(moments),
             layout.distance_start, layout.distance_goal, layout.offsets,
-            vertex, edge, back_after, order_after, ctypes.byref(consumed))
+            vertex, edge, transition_sumsq, back_after, order_after,
+            ctypes.byref(consumed))
         kernel_seconds = time.perf_counter() - before
         if status:
             raise RuntimeError(f'Native human forecast failed, status {status}')
@@ -345,4 +379,91 @@ class HumanForecaster(_GridHumanModel):
         result.human_ids = human_ids
         result.kernel_seconds = kernel_seconds
         result.rng_restore_seconds = restore_seconds
+        result.reset_scenarios = bool(reset_scenarios)
+        if moments:
+            result.transition_sumsq = transition_sumsq
         return result
+
+    def stream_counts(self, *, layout, rng=random, initial_back_points=None,
+                      initial_order=None, human_ids=None, reset_scenarios=False,
+                      moments=False):
+        """Create a resumable stream of the original sequential forecasts.
+
+        ``draw(n)`` returns counts for the next ``n`` scenarios only. The
+        stream carries backtracking state, priority order and the supplied
+        RNG across draws; splitting a forecast budget therefore leaves the
+        forecast prefix unchanged. Scenarios in this stream are not claimed
+        to be independent unless ``reset_scenarios=True``. Reset mode restores
+        the default hidden state before EVERY scenario, including batch
+        boundaries. ``moments=True`` includes per-transition second moments
+        in every returned batch. Do not otherwise consume or mutate ``rng``
+        while using the stream.
+        """
+        return ForecastCountStream(
+            self, layout=layout, rng=rng,
+            initial_back_points=initial_back_points,
+            initial_order=initial_order, human_ids=human_ids,
+            reset_scenarios=reset_scenarios, moments=moments)
+
+
+class ForecastCountStream:
+    """Compact-count batches with exact sequential forecast continuation.
+
+    Only one backtracking vector and one priority permutation are retained.
+    Returned count arrays belong to the caller and can be accumulated or
+    discarded without changing the continuation state.
+    """
+
+    def __init__(self, model, *, layout, rng=random, initial_back_points=None,
+                 initial_order=None, human_ids=None, reset_scenarios=False,
+                 moments=False):
+        from .compact import CompactLayout
+
+        if not isinstance(model, HumanForecaster):
+            raise ValueError('model must be a HumanForecaster')
+        if not isinstance(layout, CompactLayout):
+            raise ValueError('layout must be prepared by prepare_layout')
+        layout.validate()
+        if layout.width != model.width or layout.height != model.height:
+            raise ValueError('Forecast model and layout must use the same grid shape')
+        # Validate state and RNG without generating forecasts or compiling.
+        _, _, back, order, ids, _, _ = model._simulation_inputs(
+            1, layout.horizon, rng, initial_back_points, initial_order, human_ids)
+        model._validate_reset(reset_scenarios, back, order)
+        if not isinstance(moments, (bool, np.bool_)):
+            raise ValueError('moments must be boolean')
+        self.model = model
+        self.layout = layout
+        self.rng = rng
+        self.human_ids = ids
+        self.reset_scenarios = bool(reset_scenarios)
+        self.moments = bool(moments)
+        self._back_points = back.copy()
+        self._order = order.copy()
+        self.scenarios_consumed = 0
+        self.consumed_uniforms = 0
+
+    @property
+    def final_back_points(self):
+        """Return a copy of the continuation backtracking state."""
+        return self._back_points.copy()
+
+    @property
+    def final_order(self):
+        """Return a copy of the continuation priority permutation."""
+        return self._order.copy()
+
+    def draw(self, scenarios):
+        """Generate the next batch without resetting scenario carryover."""
+        counts = self.model.simulate_counts(
+            scenarios, self.layout.horizon, layout=self.layout, rng=self.rng,
+            initial_back_points=None if self.reset_scenarios else self._back_points,
+            initial_order=None if self.reset_scenarios else self._order,
+            human_ids=self.human_ids, reset_scenarios=self.reset_scenarios,
+            moments=self.moments)
+        # Keep independent copies so callers may safely reuse batch metadata.
+        self._back_points = counts.final_back_points.copy()
+        self._order = counts.final_order.copy()
+        self.scenarios_consumed += counts.n_scenarios
+        self.consumed_uniforms += counts.consumed_uniforms
+        return counts

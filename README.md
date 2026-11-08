@@ -124,6 +124,52 @@ including model construction, forecasting, counting and planning. It checks
 exact paths, arrival times and integer event costs. Output goes to the ignored
 `comparison_runs/` directory.
 
+## Adaptive forecast budgets in reset worlds
+
+`adaptive_plan` streams independently reset joint human scenarios and stops at a
+scheduled check when its DP certificate bounds expected event-count regret by
+`epsilon`, with confidence at least `1 - delta`. Humans and time steps within a
+scenario can remain correlated. `fixed_budget_plan` supplies the matching
+fixed-budget count-DP baseline using the same seeded forecast prefix.
+
+```python
+from risk_aware_dp import adaptive_plan, fixed_budget_plan
+
+task = dict(shape=(5, 7), obstacles={(3, 1), (3, 3)},
+            start=(0, 2), goal=(6, 2), human_starts=[(6, 2)],
+            human_goals=[(0, 2)], horizon=10, seed=7)
+adaptive = adaptive_plan(**task, max_scenarios=16384, min_scenarios=128,
+                         epsilon=0.25, delta=0.05)
+fixed = fixed_budget_plan(**task, scenarios=16384)
+print(adaptive["certified"], adaptive["certificate_gap"],
+      adaptive["forecast_scenarios"], adaptive["total_seconds"])
+```
+
+The guarantee concerns expected collision-event count under the specified reset
+forecast model. Reaching the maximum budget can return `certified=False`; it
+does not silently relax the tolerance. The original `plan` API and benchmark
+retain their carryover sampling protocol. A population certificate for reset
+worlds is not a guarantee for that different protocol or for model mismatch.
+
+The certificate uses simultaneous empirical-Bernstein/KL intervals and a second
+DP that cancels transitions shared by the incumbent and a challenger. Lazy
+interval refinement (`refinement="lazy"`) avoids evaluating KL inverses outside
+the routes needed by the comparison. The default `refinement="full"` evaluates
+all intervals and was faster in the small-map benchmark; lazy evaluation is an
+experimental comparison rather than a promised speedup.
+These oracle and interval-regret principles have established prior art. The
+statistical assumptions and certificate construction are described in the
+[adaptive planner](src/risk_aware_dp/adaptive.py).
+The checks can cost more than they save at small forecast budgets.
+
+```sh
+python examples/adaptive.py
+python audit_adaptive.py --output comparison_runs/adaptive_certificate_audit.json
+python benchmark_adaptive.py --max-scenarios 2000 --output comparison_runs/adaptive_benchmark_2000.json
+```
+
+Generated measurements and working reports remain local and are ignored by Git.
+
 ## Measure the value of temporal revisits
 
 `no_revisit_plan` and `no_revisit_plan_from_counts` provide an exact comparator
