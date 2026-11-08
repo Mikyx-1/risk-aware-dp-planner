@@ -57,19 +57,27 @@ result = time_expanded_plan(
 ```
 
 `forecast_counts` and `plan_from_counts` allow repeated planning from the same
-event histograms. `HumanForecaster` exposes the standalone native simulator.
+dense event histograms. `HumanForecaster` exposes the standalone native simulator.
+The convenience `plan` API defaults to `backend="compact"`, which streams
+forecasts into compact counts without retaining the trajectory ensemble.
+Select `backend="dense"` to reproduce the original pipeline for comparison.
 
 ## Method
 
-1. Generate goal-biased joint human trajectories with a native C++ kernel.
-2. Count future vertex occupancy and same-human reverse-edge transitions.
+1. Prepare obstacle-aware distances and a deadline-feasible cell-time layout.
+2. Generate goal-biased joint human forecasts with a native C++ kernel,
+   accumulating vertex occupancy and same-human reverse-edge counts as it runs.
 3. Search `(cell, time)` states using dynamic programming and integer event
    counts. Goal arrival is terminal; time-zero collisions are excluded.
 
-For forecast arrays with waiting disabled, a native backend counts events only
-at reachable states that can still meet the deadline. It preserves the dense
-solver's exact route, event count and tie rules. The dense solver handles
-waiting and provides a fallback when the optional native backend is unavailable.
+The compact layout assigns cell-time indices using per-cell distance bounds
+and prefix offsets. It replaces the dense time-grid lookup and uses one byte
+per retained state for traceback, with two rolling cost layers. It preserves
+the dense solver's exact route, event count, earliest arrival, and action ties.
+The compact API also supports optional waiting and a Python DP fallback.
+For supplied forecast arrays, the existing no-wait native backend uses this
+same compact representation and recurrence; waiting or an unavailable native
+backend retains the dense fallback for that array interface.
 
 The kernel generates Python-compatible MT19937 random values on demand and
 returns the exact consumed RNG state. Event histograms are built directly
@@ -97,6 +105,24 @@ python -m unittest discover -s tests -v
 
 The tests check exhaustive small-grid optimality, vertex and edge events,
 terminal goals, deadlines, forecast reproducibility and the integrated API.
+
+## Memory use
+
+With deadline slack S and V grid cells, the compact no-wait representation
+retains at most `V * (floor(S / 2) + 1)` states. Working memory for the streamed
+pipeline is `O(V + K + retained_states)` for K humans, independent of forecast
+scenario count. DP currently scans the grid per time layer, so its runtime
+remains `O(horizon * V)`.
+
+```sh
+python benchmark_memory.py --sizes 20,40,80 --humans 8,32 \
+  --scenarios 1000 --seeds 7 --slack 2 --output comparison_runs/memory_benchmark.json
+```
+
+The benchmark compares the dense and compact backends in fresh processes,
+including model construction, forecasting, counting and planning. It checks
+exact paths, arrival times and integer event costs. Output goes to the ignored
+`comparison_runs/` directory.
 
 ## Compare a new algorithm with the paper
 

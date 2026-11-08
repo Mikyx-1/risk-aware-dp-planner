@@ -2,6 +2,13 @@
 
 from .api import plan
 from .forecasting import HumanForecaster, HumanForecast
+from .compact import (
+    CompactCounts,
+    CompactLayout,
+    counts_from_encoded,
+    plan_from_compact_counts,
+    prepare_layout,
+)
 from .planning import (
     ForecastCounts,
     direct_events,
@@ -14,6 +21,11 @@ __all__ = [
     "plan",
     "HumanForecaster",
     "HumanForecast",
+    "CompactCounts",
+    "CompactLayout",
+    "prepare_layout",
+    "counts_from_encoded",
+    "plan_from_compact_counts",
     "ForecastCounts",
     "direct_events",
     "forecast_counts",

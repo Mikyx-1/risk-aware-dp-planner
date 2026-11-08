@@ -28,7 +28,8 @@ def load_kernel():
         return None
     if _FUNCTION is None:
         source = HERE / 'sparse_kernel.cpp'
-        stamp = hashlib.sha256(source.read_bytes()).hexdigest()[:20]
+        dependencies = (source, HERE / 'compact_kernel.cpp', HERE / 'compact_layout.hpp')
+        stamp = hashlib.sha256(b''.join(path.read_bytes() for path in dependencies)).hexdigest()[:20]
         destination = Path(tempfile.gettempdir()) / f'risk_aware_dp_sparse_{stamp}.so'
         if not destination.exists():
             compiler = shutil.which('g++')

@@ -170,4 +170,4 @@ def default_planner(problem, forecasts, rng):
 
 default_planner.comparison_files = tuple(
     Path(__file__).resolve().parents[1]/'src'/'risk_aware_dp'/name
-    for name in ('_sparse.py', 'sparse_kernel.cpp'))
+    for name in ('_sparse.py', 'sparse_kernel.cpp', 'compact_kernel.cpp', 'compact_layout.hpp'))

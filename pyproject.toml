@@ -17,4 +17,4 @@ plots = ["matplotlib>=3.6"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-risk_aware_dp = ["human_motion.cpp", "sparse_kernel.cpp"]
+risk_aware_dp = ["human_motion.cpp", "sparse_kernel.cpp", "compact_kernel.cpp", "compact_layout.hpp"]

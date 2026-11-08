@@ -4,8 +4,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <exception>
 #include <limits>
 #include <vector>
+#include "compact_layout.hpp"
 
 // The state layout and 53-bit double conversion match Python's random.Random.
 // Random choices are generated only when a stochastic transition needs them.
@@ -58,14 +60,16 @@ extern "C" int generate_python_random(
     return 0;
 }
 
-extern "C" int simulate_mt(
+// One transition engine serves both retained forecasts and streaming counts.
+// Sinks observe completed joint states in stable human-ID column order; the
+// priority permutation is used only for executing the released transition rule.
+template <typename Sink>
+int simulate_impl(
     int scenarios, int steps, int humans, int grid_size, int width,
     const int32_t* starts, const int32_t* goals, const double* factors,
     const int32_t* neighbors, const int32_t* degrees,
     const int32_t* initial_back, const int32_t* initial_order,
-    uint32_t* mt_state, int64_t max_draws,
-    int32_t* output_cells, int32_t* output_order, int32_t* output_back,
-    int64_t* consumed) {
+    uint32_t* mt_state, int64_t max_draws, Sink& sink, int64_t* consumed) {
     if (mt_state[624] > 624) return -3;
     PythonMT19937 rng(mt_state);
     std::vector<int32_t> state(humans), back(initial_back, initial_back+humans);
@@ -73,17 +77,10 @@ extern "C" int simulate_mt(
     std::vector<int> counts(grid_size+1);
     std::vector<unsigned char> occupied(grid_size+1);
     int64_t used = 0;
-    auto record = [&](int scenario, int time) {
-        int64_t offset = (int64_t(scenario)*(steps+1)+time)*humans;
-        for (int h=0; h<humans; ++h) {
-            output_cells[offset+h] = state[h];
-            output_order[offset+h] = order[h];
-        }
-    };
     for (int scenario=0; scenario<scenarios; ++scenario) {
         std::copy(starts, starts+humans, state.begin());
         // Intentionally do NOT reset back or order between scenarios.
-        record(scenario, 0);
+        sink.record(scenario, 0, state, order);
         for (int time=0; time<steps; ++time) {
             std::fill(counts.begin(), counts.end(), 0);
             for (int h=0; h<humans; ++h)
@@ -148,11 +145,93 @@ extern "C" int simulate_mt(
                 }
                 state[h]=chosen;
             }
-            record(scenario,time+1);
+            sink.record(scenario, time+1, state, order);
         }
-        for (int h=0;h<humans;++h) output_back[int64_t(scenario)*humans+h]=back[h];
+        sink.finish(scenario, back, order);
     }
     rng.save(mt_state);
     *consumed=used;
     return 0;
+}
+
+struct ForecastSink {
+    int steps, humans;
+    int32_t *cells, *orders, *backs;
+
+    void record(int scenario, int time, const std::vector<int32_t>& state,
+                const std::vector<int32_t>& order) {
+        int64_t offset = (int64_t(scenario)*(int64_t(steps)+1)+time)*humans;
+        for (int h=0; h<humans; ++h) {
+            cells[offset+h] = state[h];
+            orders[offset+h] = order[h];
+        }
+    }
+    void finish(int scenario, const std::vector<int32_t>& back,
+                const std::vector<int32_t>&) {
+        std::copy(back.begin(), back.end(), backs+int64_t(scenario)*humans);
+    }
+};
+
+struct CountSink {
+    int width, horizon, stride;
+    const int32_t *ds, *dg;
+    const int64_t* offsets;
+    int64_t *vertex, *edge;
+    int32_t *final_back, *final_order;
+    std::vector<int32_t> previous;
+
+    void record(int, int time, const std::vector<int32_t>& state,
+                const std::vector<int32_t>&) {
+        if (time) {
+            for (size_t h=0; h<state.size(); ++h) {
+                compact_add_transition(time, previous[h], state[h], width,
+                    horizon, stride, ds, dg, offsets, vertex, edge);
+            }
+        }
+        // Time zero is deliberately unscored, but resets scenario positions.
+        previous = state;
+    }
+    void finish(int, const std::vector<int32_t>& back,
+                const std::vector<int32_t>& order) {
+        std::copy(back.begin(), back.end(), final_back);
+        std::copy(order.begin(), order.end(), final_order);
+    }
+};
+
+extern "C" int simulate_mt(
+    int scenarios, int steps, int humans, int grid_size, int width,
+    const int32_t* starts, const int32_t* goals, const double* factors,
+    const int32_t* neighbors, const int32_t* degrees,
+    const int32_t* initial_back, const int32_t* initial_order,
+    uint32_t* mt_state, int64_t max_draws,
+    int32_t* output_cells, int32_t* output_order, int32_t* output_back,
+    int64_t* consumed) {
+    try {
+        ForecastSink sink{steps, humans, output_cells, output_order, output_back};
+        return simulate_impl(scenarios, steps, humans, grid_size, width,
+            starts, goals, factors, neighbors, degrees, initial_back,
+            initial_order, mt_state, max_draws, sink, consumed);
+    } catch (const std::exception&) {
+        return -4;
+    }
+}
+
+extern "C" int simulate_counts_mt(
+    int scenarios, int steps, int humans, int grid_size, int width,
+    const int32_t* starts, const int32_t* goals, const double* factors,
+    const int32_t* neighbors, const int32_t* degrees,
+    const int32_t* initial_back, const int32_t* initial_order,
+    uint32_t* mt_state, int64_t max_draws, int stride,
+    const int32_t* ds, const int32_t* dg, const int64_t* offsets,
+    int64_t* vertex, int64_t* reverse_edge,
+    int32_t* final_back, int32_t* final_order, int64_t* consumed) {
+    try {
+        CountSink sink{width, steps, stride, ds, dg, offsets, vertex,
+                       reverse_edge, final_back, final_order, {}};
+        return simulate_impl(scenarios, steps, humans, grid_size, width,
+            starts, goals, factors, neighbors, degrees, initial_back,
+            initial_order, mt_state, max_draws, sink, consumed);
+    } catch (const std::exception&) {
+        return -4;
+    }
 }

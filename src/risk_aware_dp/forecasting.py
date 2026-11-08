@@ -18,6 +18,7 @@ from typing import Iterable
 import numpy as np
 HERE = Path(__file__).resolve().parent
 _FUNCTION = None
+_COUNT_FUNCTION = None
 _BUILD_SECONDS = None
 
 
@@ -148,9 +149,6 @@ class _GridHumanModel:
                 if 0 <= nx < self.width and 0 <= ny < self.height and self.legal[ny * self.width + nx]:
                     self.neighbors[cell, action] = ny * self.width + nx
         self.degree = np.sum(self.neighbors < self.grid_size, axis=1)
-        grid = np.arange(self.grid_size + 1)
-        gx, gy = self.human_goals.T
-        self.distance = np.abs(gx[:, None] - grid[None, :] % self.width) + np.abs(gy[:, None] - grid[None, :] // self.width)
 
     def _encode(self, coordinates: np.ndarray) -> np.ndarray:
         if np.any(coordinates[:, 0] < 0) or np.any(coordinates[:, 0] >= self.width) or np.any(coordinates[:, 1] < 0) or np.any(coordinates[:, 1] >= self.height):
@@ -162,7 +160,8 @@ def load_kernel():
     if _FUNCTION is not None:
         return (_FUNCTION, _BUILD_SECONDS)
     source = HERE / 'human_motion.cpp'
-    digest = hashlib.sha256(source.read_bytes()).hexdigest()[:16]
+    digest = hashlib.sha256(source.read_bytes()
+                            + (HERE / 'compact_layout.hpp').read_bytes()).hexdigest()[:16]
     destination = Path(tempfile.gettempdir()) / f'risk_aware_dp_forecast_{digest}.so'
     before = time.perf_counter()
     if not destination.exists():
@@ -181,6 +180,26 @@ def load_kernel():
     function._library = library
     _FUNCTION = function
     return (function, _BUILD_SECONDS)
+
+
+def _load_count_kernel():
+    global _COUNT_FUNCTION
+    if _COUNT_FUNCTION is None:
+        library = load_kernel()[0]._library
+        function = library.simulate_counts_mt
+        i32 = np.ctypeslib.ndpointer(dtype=np.int32, flags='C_CONTIGUOUS')
+        i64 = np.ctypeslib.ndpointer(dtype=np.int64, flags='C_CONTIGUOUS')
+        u32 = np.ctypeslib.ndpointer(dtype=np.uint32, flags='C_CONTIGUOUS')
+        f64 = np.ctypeslib.ndpointer(dtype=np.float64, flags='C_CONTIGUOUS')
+        function.argtypes = ([ctypes.c_int] * 5
+                             + [i32, i32, f64, i32, i32, i32, i32, u32,
+                                ctypes.c_int64, ctypes.c_int,
+                                i32, i32, i64, i64, i64, i32, i32,
+                                ctypes.POINTER(ctypes.c_int64)])
+        function.restype = ctypes.c_int
+        function._library = library
+        _COUNT_FUNCTION = function
+    return _COUNT_FUNCTION
 
 @dataclass
 class HumanForecast(ForecastBatch):
@@ -213,14 +232,9 @@ class HumanForecaster(_GridHumanModel):
             raise ValueError('factor must be finite and between 0 and 0.25')
         super().__init__((height, width), obstacles, starts, goals, factor)
 
-    def simulate(self, scenarios=2000, steps=80, *, rng=random, initial_back_points=None, initial_order=None, human_ids=None):
-        """Generate sequential joint forecasts with reproducible carryover.
-
-        `rng` uses Python's standard MT19937 random() stream, supplied by the
-        global random module or random.Random. The native kernel generates
-        choices on demand and hands the exact consumed state back to `rng`.
-        The cached Gaussian value and NumPy RNG are untouched.
-        """
+    def _simulation_inputs(self, scenarios, steps, rng, initial_back_points,
+                           initial_order, human_ids):
+        """Validate common inputs without consuming or changing the RNG."""
         scenarios = _integer(scenarios, 'scenarios', minimum=1)
         steps = _integer(steps, 'steps')
         if initial_back_points is None:
@@ -247,9 +261,24 @@ class HumanForecaster(_GridHumanModel):
             if len(human_ids) != self.humans or len(set(human_ids)) != self.humans:
                 raise ValueError('Human IDs must uniquely identify each human')
         saved, mt_state = _mt_state(rng)
+        if scenarios * steps * self.humans >= np.iinfo(np.int64).max // 4:
+            raise ValueError('Event count exceeds supported integer range')
+        return (scenarios, steps, np.ascontiguousarray(back),
+                np.ascontiguousarray(order),
+                tuple(range(self.humans)) if human_ids is None else human_ids,
+                saved, mt_state)
+
+    def simulate(self, scenarios=2000, steps=80, *, rng=random, initial_back_points=None, initial_order=None, human_ids=None):
+        """Generate sequential joint forecasts with reproducible carryover.
+
+        `rng` uses Python's standard MT19937 random() stream, supplied by the
+        global random module or random.Random. The native kernel generates
+        choices on demand and hands the exact consumed state back to `rng`.
+        The cached Gaussian value and NumPy RNG are untouched.
+        """
+        scenarios, steps, back, order, human_ids, saved, mt_state = self._simulation_inputs(
+            scenarios, steps, rng, initial_back_points, initial_order, human_ids)
         function, _ = load_kernel()
-        back = np.ascontiguousarray(back)
-        order = np.ascontiguousarray(order)
         factors = np.full(self.humans, self.factor, dtype=np.float64)
         cells = np.empty((scenarios, steps + 1, self.humans), dtype=np.int32)
         orders = np.empty_like(cells)
@@ -264,4 +293,56 @@ class HumanForecaster(_GridHumanModel):
         before = time.perf_counter()
         rng.setstate((saved[0], tuple(map(int, mt_state)), saved[2]))
         restore_seconds = time.perf_counter() - before
-        return HumanForecast(cells, orders, back_after, self.width, self.height, self.goals.copy(), tuple(range(self.humans)) if human_ids is None else tuple(human_ids), consumed.value, kernel_seconds, 0.0, restore_seconds)
+        return HumanForecast(cells, orders, back_after, self.width, self.height, self.goals.copy(), human_ids, consumed.value, kernel_seconds, 0.0, restore_seconds)
+
+    def simulate_counts(self, scenarios=2000, steps=80, *, layout, rng=random,
+                        initial_back_points=None, initial_order=None, human_ids=None):
+        """Stream the identical forecasts directly into compact event counts.
+
+        ``layout`` is prepared by :func:`risk_aware_dp.prepare_layout`; its
+        horizon must equal ``steps``. No trajectories or scenario histories of
+        priority/backtracking state are retained. The result's final_order and
+        final_back_points vectors allow exact continuation across batches.
+        ``build_seconds`` measures the fused forecasting/counting kernel.
+        """
+        from .compact import CompactCounts, CompactLayout
+
+        scenarios, steps, back, order, human_ids, saved, mt_state = self._simulation_inputs(
+            scenarios, steps, rng, initial_back_points, initial_order, human_ids)
+        if not isinstance(layout, CompactLayout):
+            raise ValueError('layout must be prepared by prepare_layout')
+        layout.validate()
+        if layout.width != self.width or layout.height != self.height:
+            raise ValueError('Forecast model and layout must use the same grid shape')
+        if layout.horizon != steps:
+            raise ValueError('Layout horizon must equal the forecast steps')
+        function = _load_count_kernel()
+        vertex = np.zeros(layout.n_states, dtype=np.int64)
+        edge = np.zeros((layout.n_states, 4), dtype=np.int64)
+        back_after = np.empty(self.humans, dtype=np.int32)
+        order_after = np.empty(self.humans, dtype=np.int32)
+        factors = np.full(self.humans, self.factor, dtype=np.float64)
+        consumed = ctypes.c_int64(0)
+        before = time.perf_counter()
+        status = function(
+            scenarios, steps, self.humans, self.grid_size, self.width,
+            self.starts, self.goals, factors, self.neighbors,
+            np.ascontiguousarray(self.degree, dtype=np.int32), back, order,
+            mt_state, scenarios * steps * self.humans,
+            1 if layout.allow_wait else 2,
+            layout.distance_start, layout.distance_goal, layout.offsets,
+            vertex, edge, back_after, order_after, ctypes.byref(consumed))
+        kernel_seconds = time.perf_counter() - before
+        if status:
+            raise RuntimeError(f'Native human forecast failed, status {status}')
+        before = time.perf_counter()
+        rng.setstate((saved[0], tuple(map(int, mt_state)), saved[2]))
+        restore_seconds = time.perf_counter() - before
+        result = CompactCounts(vertex, edge, scenarios, layout, kernel_seconds)
+        result.consumed_uniforms = consumed.value
+        result.final_back_points = back_after
+        result.final_order = order_after
+        result.human_ids = human_ids
+        result.kernel_seconds = kernel_seconds
+        result.rng_restore_seconds = restore_seconds
+        return result

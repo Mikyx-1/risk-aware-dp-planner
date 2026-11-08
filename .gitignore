@@ -40,6 +40,8 @@ htmlcov/
 /comparison_speedup.json
 /SCORE98_PROGRESS.md
 /reports/
+/docs/exact_memory.md
+/docs/memory_benchmark*.json
 /manuscript/data/
 /manuscript/analysis/
 /manuscript/paper_review.md

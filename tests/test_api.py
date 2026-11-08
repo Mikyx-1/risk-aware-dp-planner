@@ -2,6 +2,7 @@
 import random
 import shutil
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -48,9 +49,56 @@ class InputValidationTests(unittest.TestCase):
             with self.subTest(update=update), self.assertRaises(ValueError):
                 plan(**self.task(**update))
 
+    def test_unknown_backend_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "backend"):
+            plan(**self.task(backend="unknown"))
+
 
 @unittest.skipUnless(shutil.which("g++"), "Forecasting requires a C++17 g++ compiler")
 class EndToEndTests(unittest.TestCase):
+    def test_streaming_matches_original_pipeline_with_and_without_waits(self):
+        arguments = dict(shape=(5, 7), obstacles={(2, 1), (2, 3)},
+                         start=(0, 2), goal=(6, 2),
+                         human_starts=[(6, 2), (3, 0), (0, 4)],
+                         human_goals=[(0, 2), (3, 4), (6, 0)],
+                         scenarios=31, horizon=10)
+        for wait in (False, True):
+            for seed in (0, 9, 21):
+                with self.subTest(wait=wait, seed=seed):
+                    dense = plan(**arguments, allow_wait=wait, seed=seed,
+                                 backend="dense")
+                    compact = plan(**arguments, allow_wait=wait, seed=seed)
+                    for key in ("path", "steps", "forecast_total_conflicts",
+                                "forecast_expected_conflicts"):
+                        self.assertEqual(compact[key], dense[key], key)
+                    self.assertEqual(compact["backend"], "compact")
+
+    def test_default_pipeline_never_materializes_forecasts(self):
+        with mock.patch.object(HumanForecaster, "simulate",
+                               side_effect=AssertionError("stored forecasts")):
+            result = plan(shape=(2, 3), obstacles=set(), start=(0, 0), goal=(2, 0),
+                          human_starts=[(2, 1)], human_goals=[(0, 1)],
+                          scenarios=5, horizon=4, seed=7)
+        self.assertEqual(result["path"][-1], (2, 0))
+        self.assertEqual(result["histogram_seconds"], 0.0)
+
+    def test_obstacle_infeasibility_is_found_before_forecasting(self):
+        with mock.patch.object(HumanForecaster, "simulate_counts",
+                               side_effect=AssertionError("forecasted impossible task")):
+            with self.assertRaises(ValueError):
+                plan(shape=(3, 3), obstacles={(1, 0), (1, 1), (1, 2)},
+                     start=(0, 0), goal=(2, 2), human_starts=[(0, 2)],
+                     human_goals=[(0, 1)], scenarios=5, horizon=6)
+
+    def test_terminal_start_matches_dense_at_zero_deadline(self):
+        arguments = dict(shape=(2, 3), obstacles=set(), start=(1, 1), goal=(1, 1),
+                         human_starts=[(1, 1)], human_goals=[(1, 1)],
+                         scenarios=5, horizon=0, seed=0)
+        for backend in ("dense", "compact"):
+            result = plan(**arguments, backend=backend)
+            self.assertEqual(result["path"], [(1, 1)])
+            self.assertEqual(result["forecast_total_conflicts"], 0)
+
     def test_public_plan_matches_forecasts_and_direct_event_cost(self):
         shape = (5, 7)
         obstacles = {(1, 1), (2, 1), (4, 3), (5, 3)}
