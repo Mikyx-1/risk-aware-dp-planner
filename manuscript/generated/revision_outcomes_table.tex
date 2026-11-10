@@ -8,12 +8,12 @@
 Method & $\hat C$ & Goal & \multicolumn{2}{c}{Matched} & \multicolumn{2}{c}{Factor 0.2} & \multicolumn{2}{c}{Joint pauses}\\
  & & (\%) & S (\%) & C & S (\%) & C & S (\%) & C\\
 \midrule
-DP & 0.7027 & 100.00 & 58.95 & 0.8234 & 45.49 & 1.1802 & 56.56 & 0.8393\\
-TE-Dijkstra & 0.7027 & 100.00 & 58.82 & 0.8266 & 45.32 & 1.1856 & 56.29 & 0.8428\\
-MPRL-reset & 1.1571 & 100.00 & 45.85 & 1.1930 & 43.20 & 1.2460 & 44.78 & 1.1820\\
-Pool-count & 1.1516 & 100.00 & 45.81 & 1.1986 & 43.29 & 1.2415 & 45.12 & 1.1769\\
-Raw-pool-count & 1.1242 & 100.00 & 46.22 & 1.1844 & 43.21 & 1.2333 & 45.38 & 1.1677\\
+DP & \textbf{0.7027} & \textbf{100.00} & \textbf{58.95} & \textbf{0.8234} & \textbf{45.49} & \textbf{1.1802} & \textbf{56.56} & \textbf{0.8393}\\
+TE-Dijkstra & \textbf{0.7027} & \textbf{100.00} & 58.82 & 0.8266 & 45.32 & 1.1856 & 56.29 & 0.8428\\
+MPRL-reset & 1.1571 & \textbf{100.00} & 45.85 & 1.1930 & 43.20 & 1.2460 & 44.78 & 1.1820\\
+Pool-count & 1.1516 & \textbf{100.00} & 45.81 & 1.1986 & 43.29 & 1.2415 & 45.12 & 1.1769\\
+Raw-pool-count & 1.1242 & \textbf{100.00} & 46.22 & 1.1844 & 43.21 & 1.2333 & 45.38 & 1.1677\\
 \bottomrule
 \end{tabular}
-\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize 960 planning records from 240 independent scene clusters. Each route faces 16 paired futures per execution condition. $\hat C$: selected route's forecast mean event count (completed plans only); S: collision-free goal success; C: mean execution events. All failures remain in outcome denominators. Pool-count changes only the score on MPRL-reset's filtered candidates; Raw-pool-count also removes SIM filtering. Exact solvers can choose different tied routes.\end{minipage}
+\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize 960 planning records from 240 independent scene clusters. Each route faces 16 paired futures per execution condition. $\hat C$: selected route's forecast mean event count (completed plans only); S: collision-free goal success; C: mean execution events. All failures remain in outcome denominators. Pool-count changes only the score on MPRL-reset's filtered candidates; Raw-pool-count also removes SIM filtering. Exact solvers can choose different tied routes. Bold: highest success/completion and lowest event count, including ties.\end{minipage}
 \end{table*}

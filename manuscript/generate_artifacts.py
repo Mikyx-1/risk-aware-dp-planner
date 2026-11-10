@@ -28,6 +28,18 @@ def read_csv(name):
         return list(csv.DictReader(stream))
 
 
+def best_values(values, spec, *, higher=False, eligible=None):
+    """Format a metric and bold all displayed ties for its best eligible value."""
+    formatted = [format(value, spec) for value in values]
+    eligible = [True] * len(values) if eligible is None else eligible
+    candidates = [float(value) for value, include in zip(formatted, eligible) if include]
+    if not candidates:
+        return formatted
+    best = (max if higher else min)(candidates)
+    return [rf"\textbf{{{value}}}" if include and float(value) == best else value
+            for value, include in zip(formatted, eligible)]
+
+
 def tex_table(name, caption, label, spec, headings, lines, wide=False, note=""):
     env = "table*" if wide else "table"
     text = [rf"\begin{{{env}}}[t]", rf"\caption{{{caption}}}",
@@ -182,16 +194,32 @@ def main():
                 assert row["mprl_variant"] == "repaired" and row["completed_trials"] == "100"
                 scaled.append(row)
     lines = []
+    formatted_scaled = {}
+    for size in ("50", "100"):
+        group = [row for row in scaled if row["map_rows"] == size]
+        for key, spec, higher in (("physical_success_pct", ".0f", True),
+                                  ("goal_completion_pct", ".0f", True),
+                                  ("mean_physical_events", ".2f", False),
+                                  ("mean_planning_time_s", ".5f", False)):
+            eligible = ([float(row["goal_completion_pct"]) > 0 for row in group]
+                        if key == "mean_physical_events" else None)
+            formatted_scaled[size, key] = best_values(
+                [float(row[key]) for row in group], spec, higher=higher, eligible=eligible)
+    indices = {"50": 0, "100": 0}
     for r in scaled:
+        size = r["map_rows"]
+        index = indices[size]
+        indices[size] += 1
         name = "MPRL-R" if r["method"] == "MPRL (repaired)" else r["method"]
         steps = f'{float(r["mean_completed_path_steps"]):.2f}' if r["mean_completed_path_steps"] else "---"
-        lines.append(" & ".join([r["map_rows"], name, f'{float(r["physical_success_pct"]):.0f}',
-            f'{float(r["goal_completion_pct"]):.0f}', f'{float(r["mean_physical_events"]):.2f}',
-            steps, f'{float(r["mean_planning_time_s"]):.5f}']))
+        lines.append(" & ".join([size, name, formatted_scaled[size, "physical_success_pct"][index],
+            formatted_scaled[size, "goal_completion_pct"][index],
+            formatted_scaled[size, "mean_physical_events"][index], steps,
+            formatted_scaled[size, "mean_planning_time_s"][index]]))
     tex_table("scaled_table.tex", "Archived generated-map extensions with ten humans (100 trials per configuration)",
               "tab:scaled", "rlrrrrr", r"Side & Method & Success (\%) & Goal (\%) & Events & Steps & Time (s)",
               lines, wide=True,
-              note="Side: square-grid dimension. Steps: completed-route moves only. On the 100-cell-side map MPRL-R has 100 no-complete-candidate failures, so its zero events do not indicate safe completion. These archived timings are separate from the fresh main study.")
+              note="Side: square-grid dimension. Steps: completed-route moves only. Bold: highest success/completion and lowest events/time within each map, including ties. Methods with no completed route are ineligible for event minima. On the 100-cell-side map MPRL-R has 100 no-complete-candidate failures, so its zero events do not indicate safe completion. These archived timings are separate from the fresh main study.")
 
     # Retain a compact, accessible per-method per-trial table as well as full
     # JSON records. This supports independent paired analyses without the code.

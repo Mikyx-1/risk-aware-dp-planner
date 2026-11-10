@@ -8,16 +8,16 @@
 Side & Slack & $K$ & $L_{\rm DP}$ & Expanded & \multicolumn{2}{c}{Pipeline (s)} & \multicolumn{2}{c}{Peak RSS (MiB)}\\
  & & & & Dijkstra & DP & Dijkstra & DP & Dijkstra\\
 \midrule
-24 & 2 & 4--5 & 827 & 410 & 0.052 & 0.063 & 37.6 & 42.8\\
-24 & 8 & 4--5 & 2201 & 901 & 0.054 & 0.075 & 37.8 & 44.6\\
-24 & 24 & 4--5 & 5935 & 2448 & 0.065 & 0.082 & 38.1 & 46.3\\
-48 & 2 & 17--19 & 3358 & 1335 & 0.342 & 0.406 & 48.0 & 86.6\\
-48 & 8 & 17--19 & 8809 & 3726 & 0.360 & 0.423 & 48.6 & 99.2\\
-48 & 24 & 17--19 & 23427 & 9192 & 0.424 & 0.496 & 50.5 & 105.7\\
-72 & 2 & 38--42 & 7280 & 1789 & 1.147 & 1.380 & 74.9 & 213.9\\
-72 & 8 & 38--42 & 19327 & 4152 & 1.169 & 1.381 & 76.7 & 221.9\\
-72 & 24 & 38--42 & 51717 & 10526 & 1.286 & 1.554 & 81.8 & 233.7\\
+24 & 2 & 4--5 & 827 & 410 & \textbf{0.052} & 0.063 & \textbf{37.6} & 42.8\\
+24 & 8 & 4--5 & 2201 & 901 & \textbf{0.054} & 0.075 & \textbf{37.8} & 44.6\\
+24 & 24 & 4--5 & 5935 & 2448 & \textbf{0.065} & 0.082 & \textbf{38.1} & 46.3\\
+48 & 2 & 17--19 & 3358 & 1335 & \textbf{0.342} & 0.406 & \textbf{48.0} & 86.6\\
+48 & 8 & 17--19 & 8809 & 3726 & \textbf{0.360} & 0.423 & \textbf{48.6} & 99.2\\
+48 & 24 & 17--19 & 23427 & 9192 & \textbf{0.424} & 0.496 & \textbf{50.5} & 105.7\\
+72 & 2 & 38--42 & 7280 & 1789 & \textbf{1.147} & 1.380 & \textbf{74.9} & 213.9\\
+72 & 8 & 38--42 & 19327 & 4152 & \textbf{1.169} & 1.381 & \textbf{76.7} & 221.9\\
+72 & 24 & 38--42 & 51717 & 10526 & \textbf{1.286} & 1.554 & \textbf{81.8} & 233.7\\
 \bottomrule
 \end{tabular}
-\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize States and times are means over three independently generated families (random obstacles, rooms, warehouse); RSS is the maximum over those three cases. $L_{\rm DP}$ counts feasible layout nodes, whereas Expanded counts popped Dijkstra labels. Pipeline time is measured directly from model construction through selection in a fresh process; RSS is the absolute process high-water, including interpreter and native allocations. One layout per family/side, no inferential interval. The complete 54-condition study also includes M=64. Cleared perimeter and boundary endpoints permit perimeter routes.\end{minipage}
+\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize States and times are means over three independently generated families (random obstacles, rooms, warehouse); RSS is the maximum over those three cases. $L_{\rm DP}$ counts feasible layout nodes, whereas Expanded counts popped Dijkstra labels. Pipeline time is measured directly from model construction through selection in a fresh process; RSS is the absolute process high-water, including interpreter and native allocations. One layout per family/side, no inferential interval. The complete 54-condition study also includes M=64. Cleared perimeter and boundary endpoints permit perimeter routes. Bold marks lower paired pipeline time and peak RSS, including ties.\end{minipage}
 \end{table*}

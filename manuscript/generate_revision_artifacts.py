@@ -15,7 +15,7 @@ import statistics as st
 
 import numpy as np
 
-from generate_artifacts import tex_table
+from generate_artifacts import best_values, tex_table
 
 
 HERE = Path(__file__).resolve().parent
@@ -159,14 +159,17 @@ def study_artifacts():
                 assert abs(st.mean(r["methods"][method][raw_key] for r in subset)
                            - item["timing_seconds"][method][summary_key]) < 1e-12
     overall = summary["all"]
+    columns = [best_values([overall["objectives"][m] for m in METHODS], ".4f"),
+               best_values([100*overall["factors"]["0.1"]["methods"][m]["completion"]
+                            for m in METHODS], ".2f", higher=True)]
+    for condition in ("0.1", "0.2", "joint_pause"):
+        columns += [best_values([100*overall["factors"][condition]["methods"][m]["collision_free_success"]
+                                 for m in METHODS], ".2f", higher=True),
+                    best_values([overall["factors"][condition]["methods"][m]["events"]
+                                 for m in METHODS], ".4f")]
     lines = []
-    for method in METHODS:
-        parts = [NAMES[method], f'{overall["objectives"][method]:.4f}',
-                 f'{100*overall["factors"]["0.1"]["methods"][method]["completion"]:.2f}']
-        for condition in ("0.1", "0.2", "joint_pause"):
-            item = overall["factors"][condition]["methods"][method]
-            parts += [f'{100*item["collision_free_success"]:.2f}', f'{item["events"]:.4f}']
-        lines.append(" & ".join(parts))
+    for index, method in enumerate(METHODS):
+        lines.append(" & ".join([NAMES[method], *(column[index] for column in columns)]))
     headings = (r"Method & $\hat C$ & Goal & \multicolumn{2}{c}{Matched} & "
                 r"\multicolumn{2}{c}{Factor 0.2} & \multicolumn{2}{c}{Joint pauses}\\" + "\n"
                 + r" & & (\%) & S (\%) & C & S (\%) & C & S (\%) & C")
@@ -177,7 +180,7 @@ def study_artifacts():
                    r"$\hat C$: selected route's forecast mean event count (completed plans only); "
                    "S: collision-free goal success; C: mean execution events. All failures remain in outcome denominators. "
                    "Pool-count changes only the score on MPRL-reset's filtered candidates; Raw-pool-count also removes SIM filtering. "
-                   "Exact solvers can choose different tied routes.")
+                   "Exact solvers can choose different tied routes. Bold: highest success/completion and lowest event count, including ties.")
     lines = []
     labels = [(f"family={f}", f.title()) for f in manifest["families"]]
     labels += [(f"side={v}", f"Side {v}") for v in manifest["sides"]]
@@ -189,30 +192,38 @@ def study_artifacts():
         matched = item["factors"]["0.1"]
         pair = matched["paired_success_dp_minus_mprl"]
         low, high = (100*v for v in pair["ci95"])
-        lines.append(f'{label} & {item["planning_records"]} & '
-                     f'{100*matched["methods"]["dp"]["collision_free_success"]:.2f} & '
-                     f'{100*matched["methods"]["mprl_reset"]["collision_free_success"]:.2f} & '
+        values = best_values([100*matched["methods"][method]["collision_free_success"]
+                              for method in ("dp", "mprl_reset")], ".2f", higher=True)
+        lines.append(f'{label} & {item["planning_records"]} & {values[0]} & {values[1]} & '
                      f'{100*pair["difference"]:+.2f} [{low:+.2f}, {high:+.2f}]')
     tex_table("revision_sweep_table.tex", "Matched reset-world success by experimental factor",
               "tab:reset-sweeps", "lrrrr", r"Factor & Plans & DP (\%) & MPRL (\%) & Difference [95\% CI]", lines,
               note="Each row averages over the remaining factors; rows overlap and are not independent. "
                    "Intervals resample scene clusters within family/side/density strata, preserving all reused slack/budget conditions and futures. "
-                   "MPRL denotes MPRL-reset; differences are percentage points. No multiplicity adjustment.")
+                   "MPRL denotes MPRL-reset; differences are percentage points. Bold marks the higher success in each row, including ties. No multiplicity adjustment.")
     lines = []
     memory = load_json("revision_study_memory.json")
     assert len(memory) == len(manifest["families"])*len(manifest["sides"])
     if memory_profile:
         assert len(memory) == memory_profile["cases"]
-    for method in ("dp", "dijkstra"):
-        time = overall["timing_seconds"][method]
-        peaks = [r["measurements"][method]["peak_rss_kib"] / 1024 for r in memory]
-        lines.append(f'{NAMES[method]} & {1000*time["mean_selector"]:.3f} & '
-                     f'{1000*time["mean_forecast_inclusive"]:.3f} & {min(peaks):.2f}--{max(peaks):.2f}')
+    exact_methods = ("dp", "dijkstra")
+    selections = best_values([1000*overall["timing_seconds"][m]["mean_selector"]
+                             for m in exact_methods], ".3f")
+    totals = best_values([1000*overall["timing_seconds"][m]["mean_forecast_inclusive"]
+                         for m in exact_methods], ".3f")
+    peaks = {m: [r["measurements"][m]["peak_rss_kib"] / 1024 for r in memory]
+             for m in exact_methods}
+    lowest_peak = min(round(max(values), 2) for values in peaks.values())
+    for index, method in enumerate(exact_methods):
+        rss = f'{min(peaks[method]):.2f}--{max(peaks[method]):.2f}'
+        if round(max(peaks[method]), 2) == lowest_peak:
+            rss = rf'\textbf{{{rss}}}'
+        lines.append(f'{NAMES[method]} & {selections[index]} & {totals[index]} & {rss}')
     tex_table("revision_exact_table.tex", "Matched exact implementations over the reset study",
               "tab:exact", "lrrr", r"Method & Select (ms) & Total (ms) & RSS (MiB)", lines,
               note="Selector includes independent event-cost construction, layout and search. Forecast-inclusive time adds fresh model setup, simulation and coordinate conversion. "
                    "Imports and native compilation are excluded. RSS is the absolute VmHWM range across six fresh selection-worker cases (inputs included; forecasting workspace excluded). "
-                   "Python Dijkstra versus native C++ DP is an implementation comparison.")
+                   "Python Dijkstra versus native C++ DP is an implementation comparison. Bold marks lower time and lower maximum RSS, including ties.")
     macros = dict(
         RevisionPlans=str(len(rows)), RevisionClusters=str(overall["clusters"]),
         RevisionScoreChanges=str(overall["score_choice_changes"]),
@@ -272,10 +283,11 @@ def scaling_artifacts():
                         dp_peak_mib=max(r["peak_process_rss_mib"] for r in dp),
                         dijkstra_peak_mib=max(r["peak_process_rss_mib"] for r in graph))
             aggregate.append(item)
+            times = best_values([item["dp_seconds"], item["dijkstra_seconds"]], ".3f")
+            peaks = best_values([item["dp_peak_mib"], item["dijkstra_peak_mib"]], ".1f")
             lines.append(f'{side} & {slack} & {item["humans"][0]}--{item["humans"][1]} & '
                          f'{item["dp_states"]:.0f} & {item["dijkstra_expanded"]:.0f} & '
-                         f'{item["dp_seconds"]:.3f} & {item["dijkstra_seconds"]:.3f} & '
-                         f'{item["dp_peak_mib"]:.1f} & {item["dijkstra_peak_mib"]:.1f}')
+                         f'{times[0]} & {times[1]} & {peaks[0]} & {peaks[1]}')
     tex_table("revision_scaling_table.tex", rf'Independent-map computational stress study ($M={maximum_budget}$)',
               "tab:revision-scaling", "rrrrrrrrr",
               r"Side & Slack & $K$ & $L_{\rm DP}$ & Expanded & \multicolumn{2}{c}{Pipeline (s)} & \multicolumn{2}{c}{Peak RSS (MiB)}\\"
@@ -283,7 +295,7 @@ def scaling_artifacts():
               note="States and times are means over three independently generated families (random obstacles, rooms, warehouse); RSS is the maximum over those three cases. "
                    r"$L_{\rm DP}$ counts feasible layout nodes, whereas Expanded counts popped Dijkstra labels. "
                    "Pipeline time is measured directly from model construction through selection in a fresh process; RSS is the absolute process high-water, including interpreter and native allocations. "
-                   "One layout per family/side, no inferential interval. The complete 54-condition study also includes M=64. Cleared perimeter and boundary endpoints permit perimeter routes.")
+                   "One layout per family/side, no inferential interval. The complete 54-condition study also includes M=64. Cleared perimeter and boundary endpoints permit perimeter routes. Bold marks lower paired pipeline time and peak RSS, including ties.")
     return {"manifest": manifest, "aggregate_at_maximum_budget": aggregate}
 
 
