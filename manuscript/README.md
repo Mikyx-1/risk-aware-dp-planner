@@ -1,19 +1,37 @@
 # IEEE manuscript
 
-`main.pdf` is the two-column IEEE conference draft; `main.tex` is the editable
-source. The title is **Exact Empirical-Risk Dynamic Programming for Fixed-Route
-Navigation in Stochastic Human Environments**. `supplement.pdf` and
-`supplement.tex` retain detailed protocols, secondary baselines, audits, and
-robustness/resource studies. No venue-specific page limit has been imposed.
+## Current work: paper refinement only
 
-The main paper focuses on exact empirical optimization, success gains at the two
-highest tested human counts, planning cost, and candidate coverage. Its primary
-tables compare DP, repaired MPRL (MPRL-R), and released MPRL on the same eight
-configurations and 800 common forecast/execution worlds. Released MPRL uses
-verified reconstructions of those worlds; older results from a different world
-protocol are not pooled. The supplement preserves independent exact verification,
-30 paired generator/scoring audits, 960 fully reset planning records, 54 larger-map
-computational conditions, and two archived 100-trial scaling studies.
+As of 10 November 2026, experimentation is closed at the user's request. Refine
+the writing, structure, proofs, citations, and presentation using the retained
+evidence. Keep empirical values and protocol distinctions intact. A plain
+`make` compiles the frozen inputs; experiment reruns and result regeneration are
+outside the current scope. Reproduction recipes below are historical reference.
+
+`main.pdf` is the standalone, two-column IEEE submission; `main.tex` is the
+editable source. The title is **Cutting the Grid Some Slack: Memory-Efficient
+Exact Planning for Human-Aware Navigation**. The submission is
+limited to **eight pages including references**, enforced during compilation.
+Only `main.pdf` is needed for submission. `supplement.tex` provides expanded
+proofs, protocols, and evidence. The contribution framing combines exact streamed
+statistics and slack indexing, finite-check model-expected-cost certification,
+and a slack-exact no-revisit comparator. Existing benchmark comparisons validate
+the planning objective and route coverage.
+
+The main paper has four tables: per-configuration and aggregate published-benchmark
+results, reset-world outcomes, and a compact summary of the three extensions. One figure illustrates
+predetermined reset-study maps.
+It includes evaluation and generation controls, 960 reset planning records with
+candidate-pool and prediction-sensitivity ablations, and independent exact
+verification. The 54-condition computational study, two archived 100-trial
+warehouse extensions and detailed factor tables appear in the supplement;
+the reset-study map figure also appears there. Released MPRL uses verified
+reconstructions of the original common worlds; experiments with different
+protocols, source revisions, or timing scopes remain separate. Extension studies
+report exact memory savings, adaptive budgets including small-budget overhead,
+and paired revisit effects. The adaptive population certificate applies to
+independently reset scenarios; it does not cover the original carryover
+benchmark. Neither compression nor the certificate establishes a safety gain.
 
 ## Source checkout and paper build
 
@@ -29,8 +47,8 @@ are excluded from the repository. Existing local evidence is preserved.
 - `figures/density_results.pdf` and `figures/revision_maps.pdf`: required figure
   inputs, tracked as exceptions to the exclusion of generated PDFs.
 
-From `manuscript/`, build both papers using a LaTeX installation with latexmk,
-AMS math, booktabs, hyperref and the IEEEtran bibliography style:
+From `manuscript/`, build the submission using a LaTeX installation with latexmk,
+AMS math, booktabs, hyperref, placeins and the IEEEtran bibliography style:
 
 ```sh
 make
@@ -38,9 +56,10 @@ make
 
 This compiles the checked-in inputs without regenerating them. No Python packages,
 raw experiment data or downloaded baseline sources are needed for this build.
-Alternatively, run `tectonic main.tex` and `tectonic supplement.tex`; the first
-Tectonic run may download TeX resources. The prepared PDFs use Tectonic 0.17.0
-and the unmodified IEEE class.
+Alternatively, run `tectonic main.tex`; the first Tectonic run may download TeX
+resources. The prepared PDF uses Tectonic 0.17.0 and the unmodified IEEE class.
+To build the optional expanded material separately, run `make supplement.pdf`
+or `tectonic supplement.tex`.
 
 `make package` builds both PDFs and creates a local ZIP and checksums using
 `package_artifacts.py`. Packaging does not require raw experiment data; local
@@ -75,6 +94,12 @@ Python scripts are tracked tools for working with that optional evidence.
 - `generate_revision_artifacts.py`: verifies retained revision records, complete
   design coverage, timing/outcome summaries, source provenance, and matched exact
   objectives; generates the revision tables, map illustration and analysis JSON.
+- `generate_extension_artifacts.py`: validates nine frozen extension reports and
+  generates `generated/extension_numbers.tex`, `extension_summary_table.tex`, and
+  `extension_memory_table.tex`. It checks route/cost agreement, reset protocol and
+  forecast prefixes, reported aggregate savings, retained held-out event arrays,
+  and full-history reference agreement. TeX comments retain report SHA256 digests;
+  these identify the measured evidence without asserting current-source parity.
 - `package_artifacts.py`: refreshes `SHA256SUMS` and `ieee_paper_source.zip` after
   rebuilding both PDFs. The local archive contains the paper, supplement,
   first-party planner/workflow/test sources and any local evidence present.
@@ -101,6 +126,22 @@ Python scripts are tracked tools for working with that optional evidence.
 
 ## Regenerate tables and figures from local evidence
 
+The extension inputs can be regenerated independently using the Python standard
+library and the optional `../docs/{memory_benchmark,adaptive_benchmark*,revisit_*}.json`
+reports (including `adaptive_certificate_audit.json`):
+
+```sh
+python generate_extension_artifacts.py
+python generate_extension_artifacts.py --check
+```
+
+The second command verifies that the frozen evidence reproduces the checked-in
+TeX exactly. It does not rerun simulations or rebuild historical benchmark data.
+The complete planner proofs and experiment recipes remain in
+`../docs/exact_memory.md`, `../docs/adaptive_forecasts.md`, and
+`../docs/temporal_revisits.md`. Compiling either PDF requires only the checked-in
+TeX/figure inputs, not these JSON reports.
+
 Regeneration requires the retained `manuscript/data/` inputs described above,
 NumPy, Matplotlib, and the pinned external baseline sources. These are separate
 from the inputs needed for a paper build. If the baseline sources are absent,
@@ -124,7 +165,7 @@ experiment used Python 3.12.9 and NumPy 2.3.3; figures used Matplotlib 3.11.2.
 Intervals are exploratory and conditional on the tested configurations/families,
 with no multiple-comparison adjustment.
 
-## Rerun the primary experiment
+## Historical reproduction: primary experiment
 
 From the repository root, prepare the pinned external author sources if absent:
 
@@ -188,7 +229,7 @@ validates the frozen replay before regenerating primary tables. For another
 complete replay, use `python manuscript/released_comparison.py generate --output
 PREFIX`; tables go to `manuscript/generated/`.
 
-## Rerun the supplementary experiments
+## Historical reproduction: supplementary experiments
 
 From the repository root, use new output prefixes to preserve frozen evidence:
 
@@ -254,4 +295,4 @@ Recovered static A*/RRT* differ from their article descriptions, MPRL-R is a
 declared modification, and DQN is unavailable. Studies remain retrospective and
 exploratory, within the synthetic fixed-route benchmark. No new graph-search
 novelty or real-world safety claim is made. New risk objectives, waiting, and
-online replanning are optional extensions beyond this revision.
+online replanning remain outside the current paper-refinement scope.

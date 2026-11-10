@@ -1,20 +1,20 @@
-\begin{table}[t]
+\begin{table*}[t]
 \caption{Navigation outcomes on the published benchmark}
 \label{tab:main}
-\centering\footnotesize\setlength{\tabcolsep}{4.5pt}
-\begin{tabular}{@{}lrrr@{}}
+\centering\footnotesize\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}lrrrrrr@{}}
 \toprule
-Map, $K$ & DP & MPRL-R & Released MPRL\\
+Map, $K$ & DP & MPRL-R & Released MPRL & A* & MDP & RRT*\\
 \midrule
-$10\times10$, 1 & 95 / 0.05 & 95 / 0.05 & 95 / 0.05\\
-$20\times20$, 1 & 99 / 0.01 & 99 / 0.01 & 99 / 0.01\\
-$40\times40$, 1 & 100 / 0.00 & 100 / 0.00 & 100 / 0.00\\
-$40\times40$, 2 & 96 / 0.05 & 97 / 0.04 & 97 / 0.04\\
-$40\times40$, 4 & 88 / 0.13 & 90 / 0.11 & 90 / 0.11\\
-$40\times40$, 6 & 83 / 0.21 & 87 / 0.15 & 87 / 0.15\\
-$40\times40$, 8 & 80 / 0.23 & 71 / 0.51 & 73 / 0.47\\
-$40\times40$, 10 & 84 / 0.20 & 62 / 0.55 & 63 / 0.53\\
+$10\times10$, 1 & \textbf{95} / \textbf{0.05} & \textbf{95} / \textbf{0.05} & \textbf{95} / \textbf{0.05} & 86 / 0.18 & 80 / 0.22 & 70 / 0.35\\
+$20\times20$, 1 & \textbf{99} / \textbf{0.01} & \textbf{99} / \textbf{0.01} & \textbf{99} / \textbf{0.01} & 97 / 0.10 & 95 / 0.04 & 79 / 0.36\\
+$40\times40$, 1 & \textbf{100} / \textbf{0.00} & \textbf{100} / \textbf{0.00} & \textbf{100} / \textbf{0.00} & \textbf{100} / \textbf{0.00} & 98 / 0.02 & 78 / 0.25\\
+$40\times40$, 2 & 96 / 0.05 & \textbf{97} / \textbf{0.04} & \textbf{97} / \textbf{0.04} & 87 / 0.14 & 93 / 0.14 & 82 / 0.40\\
+$40\times40$, 4 & 88 / 0.13 & \textbf{90} / \textbf{0.11} & \textbf{90} / \textbf{0.11} & 76 / 0.44 & 61 / 0.39 & 52 / 0.74\\
+$40\times40$, 6 & 83 / 0.21 & \textbf{87} / \textbf{0.15} & \textbf{87} / \textbf{0.15} & 60 / 0.56 & 41 / 0.68 & 49 / 0.91\\
+$40\times40$, 8 & \textbf{80} / \textbf{0.23} & 71 / 0.51 & 73 / 0.47 & 50 / 0.98 & 23 / 1.08 & 40 / 1.49\\
+$40\times40$, 10 & \textbf{84} / \textbf{0.20} & 62 / 0.55 & 63 / 0.53 & 44 / 0.85 & 18 / 1.25 & 32 / 1.16\\
 \bottomrule
 \end{tabular}
-\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize Entries give collision-free goal success (\%) / mean collision events. Each row contains 100 paired trials with common forecasts and executions.\end{minipage}
-\end{table}
+\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize Entries give collision-free goal success (\%) / mean collision events. Bold marks the highest success and lowest event count in each row, including ties. Each row contains 100 paired trials with common forecasts and executions. A*, MDP and RRT* are recovered author implementations; A*/RRT* use static geometry.\end{minipage}
+\end{table*}

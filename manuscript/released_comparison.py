@@ -22,6 +22,8 @@ import time
 
 import numpy as np
 
+from generate_artifacts import best_values
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
@@ -252,35 +254,44 @@ def generate(prefix):
         selected = [r for r in rows if r['configuration_id'] == name]
         frozen = [r for r in originals if r['configuration_id'] == name]
         summary['configurations'][name] = {method: metrics(selected if method == 'released' else frozen, method)
-            for method in ('candidate', 'mprl', 'released')}
+            for method in ('candidate', 'mprl', 'released', 'astar', 'mdp', 'rrt')}
     summary['aggregate'] = {method: metrics(rows if method == 'released' else originals, method)
-        for method in ('candidate', 'mprl', 'released')}
+        for method in ('candidate', 'mprl', 'released', 'astar', 'mdp', 'rrt')}
     output_path(prefix, '_summary.json').write_text(json.dumps(summary, indent=2) + '\n')
     generated = HERE / 'generated'
     generated.mkdir(exist_ok=True)
-    lines = [r'\begin{table}[t]',
+    methods = ('candidate', 'mprl', 'released', 'astar', 'mdp', 'rrt')
+    lines = [r'\begin{table*}[t]',
         r'\caption{Navigation outcomes on the published benchmark}',
-        r'\label{tab:main}', r'\centering\footnotesize\setlength{\tabcolsep}{4.5pt}', r'\begin{tabular}{@{}lrrr@{}}',
-        r'\toprule', r'Map, $K$ & DP & MPRL-R & Released MPRL\\', r'\midrule']
+        r'\label{tab:main}', r'\centering\footnotesize\setlength{\tabcolsep}{6pt}', r'\begin{tabular}{@{}lrrrrrr@{}}',
+        r'\toprule', r'Map, $K$ & DP & MPRL-R & Released MPRL & A* & MDP & RRT*\\', r'\midrule']
     for name in names:
         original = next(r for r in originals if r['configuration_id'] == name)
         shape, k = original['configuration']['shape'], original['humans']
         values = summary['configurations'][name]
-        cells = [f'{values[m]["success_percent"]:.0f} / {values[m]["events_per_trial"]:.2f}' for m in ('candidate', 'mprl', 'released')]
+        successes = best_values([values[m]['success_percent'] for m in methods], '.0f', higher=True)
+        events = best_values([values[m]['events_per_trial'] for m in methods], '.2f',
+                            eligible=[values[m]['completion_percent'] > 0 for m in methods])
+        cells = [f'{success} / {event}' for success, event in zip(successes, events)]
         lines.append(f'${shape[0]}\\times{shape[1]}$, {k} & ' + ' & '.join(cells) + r'\\')
     lines += [r'\bottomrule', r'\end{tabular}',
-        r'\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize Entries give collision-free goal success (\%) / mean collision events. Each row contains 100 paired trials with common forecasts and executions.\end{minipage}',
-        r'\end{table}']
+        r'\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize Entries give collision-free goal success (\%) / mean collision events. Bold marks the highest success and lowest event count in each row, including ties. Each row contains 100 paired trials with common forecasts and executions. A*, MDP and RRT* are recovered author implementations; A*/RRT* use static geometry.\end{minipage}',
+        r'\end{table*}']
     (generated / 'released_main_table.tex').write_text('\n'.join(lines) + '\n')
     lines = [r'\begin{table}[t]',
         r'\caption{Overall outcomes and allocated planning cost}',
         r'\label{tab:aggregate}', r'\centering\footnotesize\setlength{\tabcolsep}{4.5pt}', r'\begin{tabular}{@{}lrrrr@{}}', r'\toprule',
         r'Method & Success (\%) & Goal (\%) & Events & Plan (s)\\', r'\midrule']
-    for method, label in [('candidate', 'DP'), ('mprl', 'MPRL-R'), ('released', r'Released MPRL')]:
-        m = summary['aggregate'][method]
-        lines.append(f'{label} & {m["success_percent"]:.3f} & {m["completion_percent"]:.3f} & {m["events_per_trial"]:.4f} & {m["planning_wall_seconds"]:.3f}' + r'\\')
+    aggregate = summary['aggregate']
+    columns = [best_values([aggregate[m][key] for m in methods], spec, higher=higher)
+               for key, spec, higher in [('success_percent', '.3f', True),
+                                        ('completion_percent', '.3f', True),
+                                        ('events_per_trial', '.4f', False),
+                                        ('planning_wall_seconds', '.5f', False)]]
+    for index, label in enumerate(('DP', 'MPRL-R', 'Released MPRL', 'A*', 'MDP', 'RRT*')):
+        lines.append(' & '.join([label, *(column[index] for column in columns)]) + r'\\')
     lines += [r'\bottomrule', r'\end{tabular}',
-        r'\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize 800 trials per method. Goal denotes completion. Planning cost includes forecasting; released MPRL uses a later timing batch (Section~\ref{sec:timing}).\end{minipage}',
+        r'\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize 800 trials per method. Goal denotes completion. Bold marks column best values, including ties. DP and MPRL costs include forecasting; released MPRL uses a later timing batch. Recovered baselines use their method-specific scopes; static A*/RRT* omit human forecasting (Section~\ref{sec:timing}).\end{minipage}',
         r'\end{table}']
     (generated / 'released_aggregate_table.tex').write_text('\n'.join(lines) + '\n')
     released = summary['aggregate']['released']

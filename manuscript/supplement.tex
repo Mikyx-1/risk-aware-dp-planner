@@ -12,12 +12,12 @@
 \input{generated/numbers}
 \input{generated/revision_numbers}
 
-\title{Supplementary Material: Exact Empirical-Risk Dynamic Programming for Fixed-Route Navigation}
+\title{Supplementary Material: Cutting the Grid Some Slack: Memory-Efficient Exact Planning for Human-Aware Navigation}
 \input{authors}
 \begin{document}
 \maketitle
 
-This supplement describes the baseline implementations, evaluation protocols, and additional experiments used to examine event accounting, candidate coverage, prediction sensitivity, and computational cost. The 800-trial benchmark comparison and released-MPRL replay share forecast and execution worlds. The procedural-map experiments, scaled warehouse maps, and larger-map resource measurements use separate experimental designs; we report their outcomes and timings separately.
+This supplement describes baseline implementations, evaluation protocols, and supporting proofs and experiments for streamed exact planning, adaptive forecast budgets, and temporal revisits. The 800-trial benchmark comparison and released-MPRL replay share forecast and execution worlds. Procedural maps, scaled warehouses, and the three extensions use separate experimental designs and measured source versions; their outcomes and timings are reported separately. In particular, the adaptive population certificate applies to independently reset scenarios, while exact empirical optimization and the slack arguments require no independence between forecasts.
 
 \section{Recovered Implementations and Repairs}
 MPRL combines tabular Q-learning, multi-path generation, geometric redundancy filtering, stochastic prediction, and candidate scoring~\cite{long2025}. Its learner uses static map rewards, while forecast human risk determines the final selection. The candidate set therefore links the learning and rollout stages to the routes available for risk evaluation.
@@ -52,10 +52,10 @@ The evaluation protocol separates planning, forecasting, and execution random st
 \subsection{Independent Matched Exact Reference}
 We implement time-expanded Dijkstra (TE-Dijkstra) without importing the DP recurrence or its histogram builders. It aggregates occupancy and same-human reverse transitions directly from the raw forecast array into sparse event dictionaries. A heap orders labels by integer event count and then time. With nonnegative transition costs, the first goal label removed from the heap has the same minimum empirical count and earliest optimal arrival as the proposition in the main paper. An independent obstacle-distance search prunes labels that cannot reach the goal before the deadline. Equal-cost, equal-arrival routes can differ because the two solvers use different remaining tie rules.
 
-For a small-instance no-revisit ablation, TE-Dijkstra augments each label with its complete visited-cell set. Merging those labels using cell and time alone would be invalid: different histories leave different future cells available. This exact restricted solver can have exponentially many labels and is used only to isolate temporal revisits, not as a scalable alternative to ordinary cell--time search.
+The original small-instance no-revisit ablation augments TE-Dijkstra labels with their complete visited-cell sets. Different histories can leave different future cells available, so merging by cell and time alone would be invalid. Section~\ref{sec:supp-revisits} gives a subsequent deadline-dependent recent-history comparator and a broader matched study. The older crossing-corridor results are retained as separate mechanism evidence.
 
 \subsection{Implementation Conventions}
-The DP library also supports waiting, although the benchmark uses cardinal moves only. For a wait at cell $u$, the occupancy and swap conditions overlap, so their union has cost $A_t(u)$ in the main paper's notation. Waiting removes the parity restriction, and the library uses the dense solver for this option. The dense solver also provides a fallback when the optional native backend cannot be compiled. Forecast trajectories can be encoded as integer cell indices to construct event histograms without expanding coordinate pairs. Remaining DP ties follow the incoming action order up, down, left, right; this gives deterministic routes without asserting a forward lexicographic order over complete paths.
+The DP library also supports waiting, although all navigation studies here use cardinal moves only. For a wait at cell $u$, the occupancy and swap conditions overlap, so their union has cost $A_t(u)$ in the main paper's notation. Waiting removes the parity restriction; the compact representation then uses unit-stride time indexing. Dense reference and Python fallback paths remain available where appropriate. Forecast trajectories can be encoded as integer cell indices to construct event histograms without expanding coordinate pairs. Remaining DP ties follow the incoming action order up, down, left, right; this gives deterministic routes without asserting a forward lexicographic order over complete paths.
 
 The released MPRL scorer includes occupancy at time zero, whereas DP counts transitions beginning with the first move. The time-zero term is constant across candidate routes because they share a start, and it is zero for the benchmark's distinct robot and human starting positions. This convention therefore does not account for the measured route-selection differences.
 
@@ -63,7 +63,7 @@ The released MPRL scorer includes occupancy at time zero, whereas DP counts tran
 \subsection{Configurations and Planning Budgets}
 The benchmark study uses the eight published configurations: one crossing human on each of the $10\times10$, $20\times20$, and $40\times40$ maps, followed by $K=2,4,6,8,10$ on the $40\times40$ warehouse using the published human ordering. The one-human $40\times40$ setting has a different human layout from the multi-human series and is shown separately from the density curve.
 
-Each configuration has 100 paired trials, totaling 800 common executions and 4000 available-method outcomes. Every trial retains 2000 forecast scenarios, 4000 Q-learning episodes, and a 2000-candidate generation limit. Learning parameters are $\alpha=0.7$, $\gamma=0.9$, and $\epsilon=0.7$. Deadlines are 20, 40, and 80 moves. No forecast-budget reduction, fallback route, waiting, or online replanning is introduced. Configuration-specific trial-seed ranges begin from base seed 20261105; exact ranges and source hashes are retained with the data.
+Each configuration has 100 paired trials, totaling 800 common executions and 4000 available-method outcomes. Every trial retains 2000 forecast scenarios, 4000 Q-learning episodes, and a 2000-candidate generation limit. Learning parameters are $\alpha=0.7$, $\gamma=0.9$, and $\epsilon=0.7$. Deadlines are 20, 40, and 80 moves. This original benchmark introduces no forecast-budget reduction, fallback route, waiting, or online replanning. Adaptive budgets are evaluated separately under independent resets in Section~\ref{sec:supp-adaptive}. Configuration-specific trial-seed ranges begin from base seed 20261105; exact ranges and source hashes are retained with the data.
 
 \subsection{Motion Model and Information Separation}
 The source motion model uses goal-biased stochastic cardinal movement and waiting, local multi-human occupancy restrictions, priority ordering, and absorbing human goals~\cite{long2025,authorcode}. We preserve its implementation semantics. Human positions restart for each scenario, but backtracking memory and priority order carry between scenarios. Thus these are sequential scenarios, not independent rollouts from a fully reset hidden state. Finite-sample optimization remains exact, but an i.i.d. Monte Carlo generalization claim would require additional assumptions.
@@ -153,8 +153,245 @@ Peak process memory is measured with Linux \emph{VmHWM}, whose address-space hig
 
 \input{generated/revision_scaling_table}
 
+\section{Exact Streaming and Slack-Bounded Storage}
+\label{sec:supp-memory}
+Let $D=d_s(g)$ be the shortest spatial start--goal distance, $T$ the deadline, and $S=T-D\geq0$ its slack. Write $V_{\rm grid}$ for the number of cells, including obstacles, and $L$ for the number of retained cell--time states. Disconnected or over-deadline tasks are rejected before forecasts are generated. The following representation result concerns a supplied forecast stream; it does not change its probability law.
+
+\subsection{Streamed Identity-Preserving Counts}
+After each joint human step, accumulate the main paper's integer occupancy count $A_t(v)$ and same-human reverse-transition count $B_t(u,v)$. A cardinal robot move $u\to v$ pays $A_t(v)+B_t(u,v)$. For each human, destination occupancy and a head-on swap are disjoint because $u\ne v$. Summing the increments over scenarios, people, and route transitions therefore gives exactly the direct logical-OR event count. The identity uses only finite sums, without independence assumptions. Human identities are maintained through priority reordering.
+
+Only previous and current human positions are required for accumulation. The materializing and streaming simulators share priority order, backtracking state, early-return behavior, and the actual MT19937 draws. For the source-carryover protocol, positions restart between scenarios while hidden state continues; streaming preserves that continuation. Independent resetting is a separate, explicit protocol choice. The compact reverse-edge array is indexed by robot destination and action, whereas the dense reference indexes the corresponding count by robot source. These arrays represent identical transition costs with different spatial conventions.
+
+\subsection{Arithmetic Indexing and Exact Route Preservation}
+Choose stride $q=2$ for the no-wait bipartite grid, or $q=1$ for the library's optional waiting mode. A cell connected to both endpoints receives
+\begin{equation}
+ r_v=\max\left\{0,1+\left\lfloor\frac{T-d_g(v)-d_s(v)}q\right\rfloor\right\}
+\end{equation}
+labels; disconnected cells receive none. Prefix sums $o(v)$ of $r_v$ yield the constant-time index
+\begin{equation}
+ \operatorname{index}(t,v)=o(v)+\frac{t-d_s(v)}q
+\end{equation}
+when the distance bounds and stride hold, and no state otherwise. Per-cell offsets and distances replace a dense time--grid lookup. Some retained states can be unreachable without a premature goal visit; the terminal-goal recurrence excludes them during optimization.
+
+\begin{proposition}[Slack-dependent representation]
+The arithmetic layout satisfies
+\begin{equation}
+ L=\sum_v r_v\leq V_{\rm grid}\bigl(\lfloor S/q\rfloor+1\bigr).
+\end{equation}
+With the same forecasts and deterministic ties, streamed compact planning returns the dense reference's integer cost, expected cost, arrival time, and exact selected route.
+\end{proposition}
+\begin{IEEEproof}
+Every feasible route visiting $v$ at time $t$ has $d_s(v)\leq t\leq T-d_g(v)$. Without waiting, bipartiteness also gives $t\equiv d_s(v)\pmod2$. Thus every node of every feasible route is retained. Since $d_s(v)+d_g(v)\geq D$, each cell has at most $\lfloor S/q\rfloor+1$ labels, proving the bound.
+
+Streamed counts equal dense transition counts by the preceding finite-sum identity. Consider a finite-cost predecessor of a retained state. Appending its outgoing move and a shortest suffix certifies the same distance bounds for that predecessor; parity also holds. It is consequently retained. Induction over time shows that restricting the recurrence to the layout removes no competing finite prefix and leaves each minimum unchanged. Both recurrences exclude the goal as a predecessor. They inspect incoming actions in the same order and replace a predecessor only on a strict improvement, so induction also preserves each selected predecessor under equal costs. Goal layers are scanned in increasing time, replacing the chosen goal only for a strictly smaller cost. Earliest arrival and the entire traceback therefore agree. The start-at-goal case returns the same zero-step route.
+\end{IEEEproof}
+
+Counts use supported-range int64 arithmetic, with division by $M$ only after route selection. Five int64 histograms use $40L$ bytes, and traceback uses one action byte per retained state. Rolling costs, layout arrays, geometry, and simulator working state use $O(V_{\rm grid}+K)$ storage. Total working memory is therefore $O(V_{\rm grid}+K+L)$ and has no $O(MKT)$ trajectory allocation or $O(TV_{\rm grid})$ lookup allocation. This bound excludes caller-owned forecast arrays: an API receiving a materialized ensemble still retains that input.
+
+The present DP scans all grid cells at each time, so its time bound remains $O(TV_{\rm grid})$, plus layout initialization and validation; storage compression alone does not imply $O(L)$ runtime. Forecast generation retains full-grid occupancy bookkeeping and priority sorting, giving upper bound $O(MT(V_{\rm grid}+K\log(K+1)))$. Event accumulation takes $O(MKT)$. With large slack, most time--grid states may remain and memory savings can shrink.
+
+\subsection{Matched Resource Measurements}
+A separate synthetic resource study uses sides 20/40/80, 8/32 humans, 1000 forecasts, seed 7, slack 2, 10\% obstacle density, and a guaranteed boundary corridor. Every backend/case runs in a fresh process after native compilation is prewarmed. Timers include model construction, forecast generation, count accumulation, and selection; absolute Linux \emph{VmHWM} includes the Python/NumPy baseline. Each entry is one fresh-process observation, not a repeated timing estimate.
+
+\input{generated/extension_memory_table}
+
+These measurements concern the standalone streaming API; the earlier comparison workflow retains shared forecast arrays. Old timing tables describe their original measured backend and are not reassigned to the new implementation. Equal selected routes establish a resource result rather than an improvement in navigation success.
+
+\section{Adaptive Forecast Budgets and Their Certificate}
+\label{sec:supp-adaptive}
+\subsection{Independent Joint Scenarios and Target Quantity}
+Fix the map, robot and human endpoints, deadline, and motion-model parameters before sampling. Each observation $X_i$ is a complete joint human scenario, with positions, priority order, and backtracking memory independently reset to their specified initial state. Innovations are independent across scenarios. Humans and times within a scenario can be dependent. This is the reset-world protocol; it is not the original carryover benchmark, whose execution law also inherits forecasting state.
+
+Let $\mathcal P$ contain all deadline-feasible, no-wait routes ending at their first goal arrival, including spatial revisits. For a time-expanded transition $e=(t,u,v)$, let $Y_i(e)\in[0,K]$ count scenario $i$'s stable-identity human events on that move. Define
+\begin{equation}
+ \mu(e)=\E[Y_i(e)],\qquad
+ R(p)=\sum_{e\in p}\mu(e),\quad R^*=\min_{p\in\mathcal P}R(p).
+\end{equation}
+The requested guarantee is
+\begin{equation}
+ \Pr\{\text{returned route is certified and }R(p)-R^*>\varepsilon\}
+ \leq\delta.
+ \label{eq:supp-adaptive-guarantee}
+\end{equation}
+It concerns expected event count under this specified forecasting law. It does not bound whole-route collision probability or protect against motion-model mismatch.
+
+\subsection{Scenario Moments and Simultaneous Confidence Bands}
+For every feasible time-expanded transition, accumulate
+\begin{align}
+ H_n(e)&=\sum_{i=1}^nY_i(e),& Q_n(e)&=\sum_{i=1}^nY_i(e)^2,\\
+ \bar Y_n(e)&=H_n(e)/n,&
+ V_n(e)&=\frac{Q_n(e)-H_n(e)^2/n}{n-1}.
+\end{align}
+The square is taken after aggregating all occupancy and reverse-edge events within the joint scenario. Squaring separate histograms would omit covariance terms. Individual humans and time steps are not independent observations for these estimates.
+
+Before sampling, choose a finite schedule $n_1<\cdots<n_J=M_{\max}$ and a deterministic upper bound $N_E$ on the number of feasible time-expanded transitions. The allocation covers unobserved transitions as well. The implementation starts at a specified minimum, doubles the sample size, and caps the final check at $M_{\max}$. Set $\delta_{\rm EB}=\delta_{\rm KL}=\delta/2$ and
+\begin{equation}
+ a=\log(8N_EJ/\delta),\qquad b=\log(4N_EJ/\delta).
+\end{equation}
+For $n\geq2$, use empirical Bernstein radius
+\begin{equation}
+ r_n(e)=\sqrt{\frac{2V_n(e)a}{n}}+\frac{7Ka}{3(n-1)}
+\end{equation}
+and endpoints $\ell_n^{\rm EB}(e)=\max\{0,\bar Y_n(e)-r_n(e)\}$, $u_n^{\rm EB}(e)=\min\{K,\bar Y_n(e)+r_n(e)\}$. These are the scaled one-sided bounds of Maurer and Pontil~\cite{maurer2009}, applied to $Y_i/K$ and $1-Y_i/K$ with each tail assigned $\delta_{\rm EB}/(2N_EJ)$. A union bound covers both tails, all transitions, and all scheduled checks with failure probability at most $\delta_{\rm EB}$.
+
+For $K>0$, define $x_n(e)=\bar Y_n(e)/K$ and the Bernoulli relative entropy
+\begin{equation}
+ \operatorname{kl}(x,z)=x\log\frac{x}{z}+(1-x)\log\frac{1-x}{1-z},
+\end{equation}
+using continuous boundary conventions. Let
+\begin{equation}
+ \mathcal C_n(e)=\{z\in[0,1]:\operatorname{kl}(x_n(e),z)\leq b/n\},
+\end{equation}
+with endpoints $\ell_n^{\rm KL}(e)=K\min\mathcal C_n(e)$ and $u_n^{\rm KL}(e)=K\max\mathcal C_n(e)$. These are valid for bounded observations, even though $Y_i$ is not Bernoulli. For $Z\in[0,1]$, convexity gives $\E[e^{\lambda Z}]\leq1-\E[Z]+\E[Z]e^\lambda$ for all real $\lambda$~\cite{garivier2011}. Multiplying over independent observations and optimizing the Chernoff parameter gives tail probability at most $\exp[-n\operatorname{kl}(x,\E Z)]$. Inversion and a union bound over both tails, transitions, and checks give simultaneous KL coverage with failure probability at most $\delta_{\rm KL}$.
+
+Intersect the bands:
+\begin{align}
+ \ell_n(e)&=\max\{\ell_n^{\rm EB}(e),\ell_n^{\rm KL}(e)\},\\
+ u_n(e)&=\min\{u_n^{\rm EB}(e),u_n^{\rm KL}(e)\}.
+\end{align}
+A final union bound yields an event $\mathcal A$ with probability at least $1-\delta$ on which $\ell_n(e)\leq\mu(e)\leq u_n(e)$ for every transition and scheduled check. Dependence between transitions is harmless for this union bound. For $n=1$, use $[0,K]$; for $K=0$, the transition costs are structurally zero. This is a finite-check guarantee, not an unrestricted confidence sequence. No separate union bound over exponentially many routes is required.
+
+\subsection{The DP Route-Gap Certificate}
+At a scheduled check, ordinary count-DP selects empirical optimum $p$. Define
+\begin{equation}
+ w_p(e)=\begin{cases}u_n(e),&e\in p,\\\ell_n(e),&e\notin p,\end{cases}
+\end{equation}
+and compute with one additional DP
+\begin{equation}
+ G_n(p)=\sum_{e\in p}u_n(e)
+       -\min_{q\in\mathcal P}\sum_{e\in q}w_p(e).
+ \label{eq:supp-gap}
+\end{equation}
+The challenger uses the same deadline, event timing, terminal goal, and route space. The incumbent is feasible for that DP, so $G_n(p)\geq0$ in exact arithmetic.
+
+\begin{proposition}[Finite-check certification]
+Stop and mark $p$ certified only if $G_n(p)\leq\varepsilon$. The adaptive result satisfies~\eqref{eq:supp-adaptive-guarantee}, even though the incumbent and stopping check depend on the observations.
+\end{proposition}
+\begin{IEEEproof}
+On $\mathcal A$, every route $q$ satisfies
+\begin{align}
+ R(p)-R(q)
+ &=\sum_{e\in p\setminus q}\mu(e)-\sum_{e\in q\setminus p}\mu(e)\\
+ &\leq\sum_{e\in p\setminus q}u_n(e)-\sum_{e\in q\setminus p}\ell_n(e)\\
+ &=\sum_{e\in p}u_n(e)-\sum_{e\in q}w_p(e)\leq G_n(p).
+\end{align}
+Shared time-expanded transitions cancel; distinct uses of a spatial edge at different times remain distinct transitions. Taking a population-optimal $q$ gives $R(p)-R^*\leq G_n(p)$. Event $\mathcal A$ holds for every route and scheduled check at once, including the data-selected incumbent and stopping check. Incorrect certification therefore requires $\mathcal A^c$, which has probability at most $\delta$.
+\end{IEEEproof}
+
+If the final bound exceeds $\varepsilon$, the algorithm returns the maximum-budget empirical route explicitly uncertified, with its achieved bound. Exhausting the budget and repeatedly selecting the same route do not establish certification. With identical seeded prefixes and deterministic ties, an exhausted adaptive run agrees with fixed-budget count-DP. The fixed-budget comparator uses the same reset source and cap; neither method receives execution futures. If the robot starts at the goal, a structural zero-regret certificate requires no forecasts. Zero tolerance can otherwise remain uncertified, including because of conservative numerical guards.
+
+The bound is worst pairwise regret over a rectangular set of transition means. That box can include means inconsistent with any joint trajectory law, making it conservative. Upper costs on the incumbent and lower costs elsewhere are an established induced-scenario construction in interval regret~\cite{assuncao2017}, and the challenger also has prior art in confidence-adjusted combinatorial oracles~\cite{chen2014,cao2019}. We do not claim a new general pure-exploration method or optimal sample complexity. Here each scenario reveals a correlated vector of transition observations rather than an individually chosen arm. The adaptation supplies correct scenario moments, explicit reset assumptions, bounded-budget semantics, and measured forecast-inclusive costs.
+
+\subsection{Numerical and Implementation Conventions}
+Observed-zero KL endpoints use $K(1-e^{-b/n})$; observed-all-$K$ lower endpoints use $Ke^{-b/n}$. Interior endpoints are obtained by monotone inversion with outer brackets. The implementation widens the inversion threshold and pads endpoints, inflates variance for subtraction roundoff, rejects unsupported cumulative ranges, and adds a positive final gap guard. These choices are checked against high-precision calculations and exhaustive route enumeration; the real-arithmetic proof is not a formal verification of floating-point execution.
+
+Full refinement intersects both confidence constructions on every transition at each check. An experimental lazy option retains the allocated empirical Bernstein bands, intersects KL bands only on the incumbent and current challenger, and reruns the challenger DP. All potential intervals were allocated in advance, so their adaptive evaluation requires no additional failure allocation. Each refinement raises lower bounds or lowers upper bounds; no route's pairwise regret can increase. If a maximizing challenger and the incumbent are fully refined, its value cannot change, while every other challenger value can only decrease. The resulting raw gap equals full refinement in exact arithmetic. Additional DPs can outweigh fewer nonlinear inversions; the primary results use full refinement.
+
+\subsection{Audit, Native Benchmarks, and Practical Limits}
+An exact-population audit uses three finite joint-scenario distributions, 200 independent seeds each, and eight scheduled looks from 32 to 4096 scenarios: 600 case-seed histories and 4800 checks. Four predeclared tolerances give 2400 derived stopping-policy outcomes, which are dependent within histories. Rational support-weighted event counts and exhaustive route enumeration independently establish population optima. No false certifications, simultaneous-band failures, or regret-bound failures are observed. The audit includes 360 checks with genuinely suboptimal empirical choices whose true regret exceeds the smallest tolerance. These checks support implementation correctness; the proof supplies the confidence guarantee.
+
+The native study crosses rooms/slalom/blocks, sides 8/12, densities 2\%/6\%, two scene seeds, slack 2, and tolerances 0.25/0.5. This gives 24 scenes and 48 scene/tolerance records per cap. Both planners use identical reset forecast prefixes and 2048 separately generated common reset futures. Three timed repetitions alternate method order. Timers include model/layout setup, streamed forecasting/counting, moments, selection, certificate and diagnostic DPs; they exclude imports, compilation, prefix audits, execution evaluation, and serialization. Forecasts are generated only as consumed.
+
+\begin{table}[t]
+\caption{Adaptive versus matched fixed-budget planning. Time change is the ratio of sums of per-record median times minus one; positive values indicate overhead.}
+\label{tab:supp-adaptive}
+\centering\footnotesize
+\begin{tabular}{rrrrr}
+\toprule
+Cap & Certified & Early stops & Forecasts saved & Time change\\
+\midrule
+256 & 3/48 & 0/48 & 0\% & $+125.15\%$\\
+2000 & 18/48 & 12/48 & 16.47\% & $+71.00\%$\\
+16384 & 38/48 & 32/48 & 52.77\% & $-5.56\%$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The 16384 cap is a new sensitivity regime; the existing reset study uses 64/256 forecasts and the original carryover benchmark uses 2000. At tolerance 0.5 and cap 16384, the 24 records save 64.26\% of forecasts and 16.04\% of time; 20 certify and 19 stop early. At tolerance 0.25, total time instead rises 4.87\%. At the large cap, aggregate held-out event count increases by 0.000641 and success falls by 0.0549 percentage points. These descriptive paired outcomes do not establish a safety improvement or statistical equivalence. The 95\% certificate is per invocation, simultaneous over its checks and routes; it is not a joint 95\% guarantee over all benchmark records.
+
+\section{Slack-Exact Elementarity and Temporal Revisits}
+\label{sec:supp-revisits}
+\subsection{Deadline Bound and Its Scope}
+For a completed route $(v_0,\ldots,v_\tau)$ with $\tau\leq T=D+S$, suppose $v_i=v_j$ for $i<j$. Deleting the closed segment gives a spatial start--goal walk of length $\tau-(j-i)$, hence
+\begin{equation}
+ D\leq\tau-(j-i),\qquad j-i\leq\tau-D\leq S.
+ \label{eq:supp-slack-loop}
+\end{equation}
+This is a spatial length argument. Deletion changes subsequent times and can increase time-dependent risk; it is not a risk-preserving route transformation. Grid bipartiteness makes every closed segment even, so define effective slack $B=2\lfloor S/2\rfloor$.
+
+\begin{proposition}[Slack-exact recent history]
+On the no-wait cardinal grid, excluding a new destination if it occurs among the last $B$ vertices of the prefix, including its current vertex, detects every spatial revisit in a deadline-feasible completed route. A time-layer DP with this suffix state attains the exact minimum empirical cost over elementary routes.
+\end{proposition}
+\begin{IEEEproof}
+A loop closed by the move from time $t$ to $t+1$ has length at most $B$ by~\eqref{eq:supp-slack-loop} and parity. Its initial occurrence is consequently at or after $t+1-B$, precisely the first index in the remembered suffix. A return to an older forgotten occurrence would create a segment longer than $B$, incompatible with completion by $T$. Thus every elementary route survives the suffix check, and every completed route passing it is elementary.
+
+Two prefixes sharing time and suffix have the same current cell and future transition costs. For any common suffix-feasible completion meeting the deadline, a return to a forgotten cell of either prefix would contradict the same bound. Hence their feasible completions coincide despite different older histories. Keeping the smaller prefix cost therefore preserves the elementary optimum. For equal prefix costs, retaining the smaller reversed action sequence preserves the existing deterministic action tie: a common future extension contributes the same more-recent actions before that comparison. Goal labels are evaluated without expansion, and minimizing cost before arrival time proves the stated optimum and earliest-arrival rule. For $B=0$, every deadline-feasible route is already elementary and ordinary cell--time labels suffice.
+\end{IEEEproof}
+
+For raw slack 0/1 no route can revisit. At slack 2/3, every possible repeat is an immediate backtrack, so prohibiting backtracking already gives an exact elementary comparator. This covers the original benchmark's two extra moves, but does not assign its success difference to revisits. Recent-history cycle elimination and elementarity relaxations are established~\cite{irnich2006,righini2008}. The deadline supplies a checkable sufficient history length for this specific feasible set; priority of the elementary slack inequality is not established.
+
+The implementation keys labels by time and at most $B$ recent spatial vertices, checks cardinal legality and $t+d_g(v)\leq T$, truncates the suffix, and retains packed traceback records. Both dense and compact supplied counts are accepted without regenerating forecasts. At a fixed endpoint there are at most $4^{\max(B-1,0)}$ suffixes. A straightforward bound is $O(T|V|4^B)$ labels/extensions, with $O(\max(B,1))$ membership/copy work per extension. Reversed-action ranks contain $O(T)$ bits, adding big-integer overhead; the label bound is not a unit-bit time bound. Cost dictionaries use two rolling layers while traceback retains created records. Dependence on slack remains exponential; any parameterized interpretation relies on bounded grid degree.
+
+\subsection{Matched Study and Tied Optima}
+Define the primary optimization endpoint
+\begin{equation}
+ \Delta J=\min_{p\in\mathcal P_{\rm elementary}}\widehat C_M(p)
+          -\min_{p\in\mathcal P}\widehat C_M(p)\geq0.
+\end{equation}
+The primary design crosses open and single-door chokepoint maps, sides 6/10, 2/6 humans, slack 0/2/4/6, and ten scene seeds: 320 planning conditions in 40 independent scene clusters. Each pair shares 256 forecast scenarios and 512 held-out executions. The constructed deterministic witness is separate from stochastic aggregates. Both human-count settings and all reused slack conditions stay together in scene-cluster resampling.
+
+This study uses the standalone source-carryover forecaster and independent forecast/held-out seeds. Within-batch futures are not treated as independent Bernoulli trials. At each deadline, compared methods share the same count and execution arrays, checked by hashes. Across deadlines, changing trajectory length changes random-stream consumption, so slack trends do not hold sampled worlds fixed and are descriptive rather than causal.
+
+\begin{table}[t]
+\caption{Temporal-revisit primary study: paired success differences are percentage points, revisits allowed minus forbidden.}
+\label{tab:supp-revisits}
+\centering\footnotesize
+\begin{tabular}{rrrr}
+\toprule
+Slack & Strict $\Delta J>0$ & Mean $\Delta J$ & Success difference\\
+\midrule
+0 & 0/80 & 0 & 0\\
+2 & 6/80 & 0.000684 & $-0.0537$\\
+4 & 13/80 & 0.005273 & $+0.0244$\\
+6 & 24/80 & 0.007373 & $+0.4077$\\
+\midrule
+All & 43/320 & 0.003333 & $+0.0946$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Unrestricted DP selects revisiting routes in 115 conditions; 72 have tied optima ($\Delta J=0$), so those selections do not show that revisits were necessary for a lower objective. Mean held-out success is 55.2856\% versus 55.1910\%, with exploratory 95\% scene-cluster interval $[+0.0159,+0.1703]$ points for their difference. Mean held-out event reduction is 0.001318. Among the 43 strict-gap conditions, 29 success differences are positive, 12 negative, and two zero. Their mean gain, $+0.6768$ points, is an outcome-selected descriptive subgroup, not an independent confirmatory test. The worst strict-gap condition loses 8.7891 success points despite the lower forecast cost.
+
+After inspection of the primary results, an exploratory pocket-hallway family tests scarcity of simple alternative routes. It uses sides 6/10, 2/6 humans, slack 2/4/6, and ten seeds: 120 conditions in 20 clusters. Strict forecast improvements occur in 33 conditions, with mean forecast-event gap 0.06169 and overall success gain $+0.7015$ points (exploratory cluster interval $[+0.0927,+1.6341]$). These post-primary results remain separate. They support temporal delay via closed excursions as a mechanism, while negative outcomes and small primary gains preclude a general safety claim.
+
+\subsection{Resource Value and Slack Cost}
+A separate reference study uses open maps, sides 6/8, slack 0/2, two humans, and three seeds per condition. The Python bounded-history and unoptimized full-visited-set implementations share compact counts and agree on exact selected route, arrival, and integer cost in every measured pair. On side 8/slack 2, bounded history creates 314 labels versus 121549; median selection is 1.43 versus 406.04 ms, and maximum fresh-process peak RSS is 33.90 versus 120.52 MiB. Median forecast-inclusive cost is 4.48 versus 409.02 ms.
+
+These ratios combine history merging, terminal-label handling, packed traceback, and different Python representations. They are not an algorithm-only comparison or superiority over advanced elementary-path solvers. Label counts are not equivalent between those representations. Each timing is one fresh-process observation, aggregated by median over three scenes rather than repeated timing trials.
+
+The size/slack study covers both primary families, sides 6/10/16, slack 2/6/8, and six humans, one seed per condition (18 conditions), with a separate side-6/slack-10 diagnostic. On an open side-16 map, slack 2 creates 1402 labels and selects in 0.00666 s; slack 8 creates 599720 labels and selects in 1.45397 s, using 62.28 MiB peak RSS. Large slack therefore remains expensive. These resource cases have no between-scene uncertainty estimate and do not measure a universal navigation-success benefit.
+
+\section{Extension Validation, Reproduction, and Provenance}
+The compact implementation was checked against the original materializing native kernel on 100 seeded runs, including trajectories, priority histories, backtracking state, draw counts, and complete MT19937 states. Dense/compact checks cover exact histogram semantics, arrival, path, optional waits, terminal goals, parity, chunk continuation, and malformed inputs. The elementary comparator is independently checked by exhaustive direct-trajectory scoring over 252 randomized shape/obstacle/slack conditions and all 16 obstacle masks of a $2\times3$ grid at seven deadlines. Tests verify dense, compact, and supplied-trajectory interfaces and exact action ties. The later combined adaptive planner suite records 113 passing tests, including scenario moments, prefix equality, finite-support population checks, KL endpoint stress cases, and exhaustion behavior. Historical test counts in the baseline record refer to their measured revisions.
+
+The retained revisit artifact audit verifies 473 paired cases and all 12 full-history comparisons. It establishes artifact consistency, whereas the structural proof and independent exhaustive tests establish exactness. A subsequent benchmark-runner change makes requested full-history worker failures return a nonzero exit status. Successful broad-study outcomes are unchanged, but manifests retain the original measured source hashes rather than being relabeled as later code. The measured source is archived locally under \path{comparison_runs/revisit_measured_source/}; generated reports may be absent in a source-only checkout. Extension reports under \texttt{docs/} retain exact commands, seeds, inputs, paths, timing scope, source hashes, and execution counts.
+
+Representative commands, run from the repository root, are:
+\begin{quote}\small\ttfamily\raggedright
+python benchmark\_memory.py --sizes 20,40,80 --humans 8,32 --scenarios 1000 --seeds 7 --slack 2 --output docs/memory\_benchmark.json
+
+PYTHONPATH=src python audit\_adaptive.py --output docs/adaptive\_certificate\_audit.json
+
+PYTHONPATH=src python benchmark\_adaptive.py --families rooms,slalom,blocks --sizes 8,12 --densities .02,.06 --slacks 2 --seeds 0,1 --max-scenarios 16384 --min-scenarios 128 --epsilons .25,.5 --executions 2048 --repeats 3 --refinement full --output docs/adaptive\_benchmark.json
+
+python benchmark\_revisits.py --output docs/revisit\_benchmark.json
+
+python audit\_revisits.py --output docs/revisit\_validation.json
+\end{quote}
+Use caps 256 and 2000 with their corresponding output files for the smaller adaptive regimes. The complete documented commands and original measured manifests are authoritative for the other revisit families and resource sweeps. Resource workers should run sequentially when measuring isolated timing.
+
 \section{Interpretation}
-The accounting controls distinguish changes in event detection from changes in route selection. The reset-world and candidate-pool experiments then examine how scoring, route coverage, and forecast error affect performance. Together with the resource measurements, they explain where exact empirical optimization is useful and which costs remain sensitive to the model and planning horizon. All experiments use synthetic motion; transferring their results to physical robots would also require validating prediction and collision geometry.
+The accounting controls distinguish event detection from route selection. Streamed sufficient statistics and arithmetic indexing preserve the empirical optimum and deterministic route while reducing storage. Under independent resets, scenario-level uncertainty and a DP challenger provide a bounded-budget model-expected-cost certificate, whose computational value depends on budget and tolerance. The slack-exact elementary comparator quantifies the objective cost of forbidding temporal revisits; their small average held-out benefit does not explain the whole candidate-coverage advantage. These results describe synthetic motion and separate empirical optimization from population-model certification and execution outcomes. Transfer to physical robots also requires validating predictions and collision geometry.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}
