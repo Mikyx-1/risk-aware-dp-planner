@@ -199,8 +199,8 @@ The optimization endpoint is
 \end{equation}
 A revisiting selected route with $\Delta J=0$ does not establish a strict benefit. Paired held-out success is a separate endpoint and can favor either restriction.
 
-\section{Experiments}
-\subsection{Protocols, Implementations, and Timing}
+\section{Results}
+\subsection{Experimental Setup}
 \label{sec:timing}
 We retain distinct experimental designs. The published benchmark uses eight configurations, 100 paired trials each: one human on $10\times10$, $20\times20$, and $40\times40$, followed by $K=2,4,6,8,10$ on the warehouse. It uses 2000 forecasts, 4000 learning episodes, up to 2000 candidates, and deadlines 20/40/80. MPRL-R repairs candidate generation and filtering while retaining the learner and marginal-product score; released MPRL is evaluated by verified replay. Both generators prohibit spatial revisits. Recovered A*, MDP, and RRT* are secondary references; A*/RRT* use static geometry. The supplement specifies repairs, parameters, and provenance.
 
@@ -210,7 +210,10 @@ Historical benchmark, coverage, and scaling results retain their measured implem
 
 Benchmark intervals use 10000 paired bootstrap replicates stratified by configuration. Coverage intervals use 3000 scene-cluster replicates, preserving reused conditions. Revisit intervals cluster seeds across reused density/slack conditions. These are exploratory endpoint-wise intervals. The adaptive $1-\delta$ theorem is per invocation, not a joint confidence claim over all experiments.
 
-\subsection{Published Benchmark Validation}
+\subsection{Task 1: Navigation Performance and Candidate Coverage}
+We compare navigation outcomes on the published benchmark, then examine candidate coverage and prediction sensitivity under a separate reset protocol.
+
+\subsubsection{Published Benchmark Validation}
 Tables~\ref{tab:main} and~\ref{tab:aggregate} report the 800 common executions. DP achieves \DPSuccess\ collision-free success versus \ReleasedSuccess\ for released MPRL and \MPRLSuccess\ for MPRL-R; all three complete every trial. Against MPRL-R, the success gain is \SuccessGain\ percentage points (paired 95\% interval \SuccessCI), with \EventReduction\ fewer events (\EventCI). The three single-human cases tie. At $K=2,4,6$, MPRL leads by 1, 2, and 4 points; at $K=8,10$, DP leads released MPRL by 7 and 21 points. Gains are therefore concentrated in the most crowded configurations.
 
 \input{generated/released_main_table}
@@ -218,7 +221,7 @@ Tables~\ref{tab:main} and~\ref{tab:aggregate} report the 800 common executions. 
 
 Mean allocated DP planning cost is \DPTime\ seconds versus \MPRLTime\ for MPRL-R, a \TimeRatio\ ratio; forecasting accounts for \ForecastShare\ of DP's allocation. An evaluator-only audit changes five DP and nine MPRL-R successes to failures when stable identities replace mutable list indices. A separate 30-pair generator audit changes candidate pools in every pair without planning failures; rescoring changes ten choices, with eight strictly lower forecast costs. These controls concern accounting and route selection separately, rather than proving a success benefit from either repair alone.
 
-\subsection{Candidate Coverage and Prediction Sensitivity}
+\subsubsection{Candidate Coverage and Prediction Sensitivity}
 \label{sec:coverage}
 The separate reset study crosses rooms/slalom/blocks, sides 12/18, human densities 2\%/6\%, slack 2/8, and budgets 64/256, giving \RevisionPlans\ planning records in \RevisionClusters\ scene clusters. Human counts range from \RevisionMinHumans\ to \RevisionMaxHumans. Figure~\ref{fig:revision-maps} illustrates predetermined scenes. MPRL-reset uses 4000 learning episodes and a 256-candidate cap. Pool-count rescores the identical filtered candidates with stable-identity events; Raw-pool-count also removes filtering. Each route faces 16 common futures per execution condition. The smaller candidate budget and reset protocol distinguish these results from the benchmark.
 
@@ -233,19 +236,25 @@ The separate reset study crosses rooms/slalom/blocks, sides 12/18, human densiti
 
 Under matched motion, DP attains \ResetDP\ success versus \ResetMPRL\ for MPRL-reset, a \ResetGain-point difference (\ResetCI). Pool-count changes \RevisionScoreChanges\ choices but its success difference is $-0.04$ points ($[-0.34,0.27]$). Full DP strictly lowers the pool optimum in \RevisionCoverageImprovements\ records, supporting coverage as an explanation in this design. DP and independently implemented TE-Dijkstra agree on integer optimum and earliest arrival in all \RevisionPlans\ records; tied routes can differ. With execution stochastic weighting changed from 0.1 to 0.2, the success advantage shrinks to \MismatchGain\ points (\MismatchCI); under joint pauses of probability 0.25 it is \PauseGain\ points (\PauseCI). Exact optimization does not remove prediction sensitivity. Factor sweeps, maps, and exact-solver timing tables appear in the supplement.
 
-\subsection{Exact Memory and Adaptive Sampling}
+\subsection{Task 2: Memory Efficiency and Adaptive Sampling}
 \label{sec:scaling}
+We measure memory use and adaptive sampling costs, together with route preservation and certification outcomes.
+
+\subsubsection{Exact Memory Representation}
 Table~\ref{tab:extensions} summarizes the new studies. The memory comparison uses six synthetic side/human-count combinations (20/40/80 and 8/32), 1000 forecasts, slack 2, and one seed, with fresh processes per backend. All paths, arrivals, and costs match exactly. At side 80 with 32 humans, peak memory falls from \ExtMemoryDenseMiB\ to \ExtMemoryCompactMiB\ MiB. These descriptive implementation measurements do not imply better navigation success. Earlier 54-condition independent-map and archived warehouse studies remain in the supplement with their original timing and provenance.
 
 \input{generated/extension_summary_table}
 
+\subsubsection{Adaptive Sampling}
 Adaptive sampling uses rooms/slalom/blocks, sides 8/12, densities 2\%/6\%, two scene seeds, slack 2, and tolerances 0.25/0.5: 24 scenes and 48 scene/tolerance records per cap. Checks double from 128 to the cap, with $\delta=0.05$. Fixed and adaptive planners share the exact reset forecast prefix and 2048 held-out futures per record. Three repetitions alternate order; reported time changes use ratios of sums of per-record median times.
 
 At cap 16,384, \ExtAdaptiveCertified/\ExtAdaptiveRecords\ certify and 32/48 stop early: forecasts fall \ExtAdaptiveForecastSaved\% and total time falls \ExtAdaptiveTimeSaved\%. Tolerance 0.5 saves \ExtAdaptiveLooseForecastSaved\% of forecasts and \ExtAdaptiveLooseTimeSaved\% of time; tolerance 0.25 increases time by 4.87\%. At caps 256 and 2000, overhead outweighs savings (Table~\ref{tab:extensions}). Mean held-out success at the largest cap falls by 0.0549 points; no success improvement or statistical equivalence is established. These larger-budget savings do not establish speedups at the earlier coverage study's 64/256 budgets.
 
 An exact-population audit uses three finite joint-scenario laws, 200 seeds each, eight checks, and four predeclared tolerances. Across \ExtAuditRuns\ histories and \ExtAuditChecks\ checks, it observes no false certifications, band failures, or regret-bound failures. Population optima are independently enumerated. This supports implementation validity; the proof supplies the confidence guarantee.
 
-\subsection{Quantifying Temporal Flexibility}
+\subsection{Task 3: Value of Spatial Revisits}
+We test whether allowing spatial revisits improves forecast cost and held-out success relative to the exact no-revisit comparator.
+
 The primary revisit study pairs identical costs and held-out worlds on open/chokepoint maps, sides 6/10, 2/6 humans, slack 0/2/4/6, and ten seeds: \ExtRevisitCases\ conditions in 40 independent scene clusters, with 256 forecasts and 512 futures each. Separately initialized and independently seeded forecast/evaluation batches retain carryover dependence within each batch, distinguishing this protocol from both adaptive resets and benchmark execution inheritance. Revisits strictly improve forecast cost in \ExtRevisitStrict\ conditions. Of 115 selected revisiting routes, 72 have zero optimal-cost gap. The mean forecast-event reduction is \ExtRevisitCostGap. Mean held-out success rises only \ExtRevisitSuccessGain\ percentage points (exploratory cluster interval $[0.0159,0.1703]$); some strict forecast improvements have worse execution outcomes. The slack-2 subgroup has a negative mean success difference, so these results do not establish that revisits explain the original benchmark gain.
 
 An exploratory post-primary pocket-hallway study has 33/120 strict improvements and a \ExtPocketSuccessGain-point mean success gain ($[0.0927,1.6341]$). Here simple alternatives are scarce. On an $8\times8$ open map at slack 2, bounded history creates 314 labels versus 121,549 for an unoptimized full-history reference, with identical routes. Representation and terminal-label differences contribute; advanced elementary-path algorithms are not compared. At side 16/slack 8, 599,720 labels and 1.454 seconds expose continuing exponential slack cost. Small-grid enumeration verifies costs, arrivals, and exact routes.
