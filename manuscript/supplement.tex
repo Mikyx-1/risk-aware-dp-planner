@@ -77,6 +77,21 @@ No-path, incomplete, and over-deadline trials remain in success denominators. A 
 
 We estimate DP--MPRL-R differences by resampling paired outcomes within each configuration, retaining 100 trials per stratum and forming 10000 percentile-bootstrap replicates with seed 20261107. The reported 95\% intervals are exploratory, endpoint-wise, and unadjusted for multiple comparisons. They describe variability conditional on the tested configurations and motion model.
 
+\begin{table}[t]
+\caption{Paired benchmark improvements of DP over MPRL-R, with exploratory 95\% bootstrap intervals. Event reduction is per trial; positive values favor DP.}
+\label{tab:benchmark-uncertainty}
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrr}
+\toprule
+Endpoint & Improvement & 95\% interval\\
+\midrule
+Success gain (pp) & \SuccessGain & \SuccessCI\\
+Event reduction & \EventReduction & \EventCI\\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \subsection{Timing and Validation}
 The benchmark study uses one worker on an Intel Core i5-12400F with 6 physical cores and 12 logical CPUs, Linux, Python 3.12.9, NumPy 2.3.3, and GCC 13.3.0. Compiled kernels are prepared before planning timers. Measurements were collected under ambient system load without exclusive CPU ownership. MDP uses a source-equivalent native trainer with all 4000 episodes.
 
