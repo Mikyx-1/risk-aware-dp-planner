@@ -18,6 +18,12 @@ statistics and slack indexing, finite-check model-expected-cost certification,
 and a slack-exact no-revisit comparator. Existing benchmark comparisons validate
 the planning objective and route coverage.
 
+The Results section presents the findings as comparative achievements, using rounded
+headline numbers to highlight their magnitude. Supporting tables retain the
+precise values; detailed settings and confidence intervals are in the supplement.
+Benchmark performance, reset-study coverage, memory, adaptive sampling, and
+revisits remain separate to preserve their protocol distinctions.
+
 The main paper has four tables: per-configuration and aggregate published-benchmark
 results, reset-world outcomes, and a compact summary of the three extensions. One figure illustrates
 predetermined reset-study maps.
@@ -48,7 +54,7 @@ are excluded from the repository. Existing local evidence is preserved.
   inputs, tracked as exceptions to the exclusion of generated PDFs.
 
 From `manuscript/`, build the submission using a LaTeX installation with latexmk,
-AMS math, booktabs, hyperref, placeins and the IEEEtran bibliography style:
+AMS math, booktabs, hyperref, placeins, flafter and the IEEEtran bibliography style:
 
 ```sh
 make
