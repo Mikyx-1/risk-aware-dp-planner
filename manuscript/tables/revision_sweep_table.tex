@@ -7,20 +7,20 @@
 \setlength{\tabcolsep}{3.2pt}
 \begin{tabular}{lrrrr}
 \toprule
-Factor & Plans & DP (\%) & MPRL (\%) & Difference [95\% CI]\\
+Factor & Plans & DP (\%) & MPRL (\%) & Difference (95\% CI)\\
 \midrule
-Rooms & 320 & \textbf{58.48} & 49.12 & +9.36 [+6.35, +12.62]\\
-Slalom & 320 & \textbf{42.75} & 27.66 & +15.10 [+11.46, +19.04]\\
-Blocks & 320 & \textbf{75.61} & 60.78 & +14.82 [+10.82, +19.02]\\
-Side 12 & 480 & \textbf{67.49} & 56.08 & +11.41 [+8.68, +14.40]\\
-Side 18 & 480 & \textbf{50.40} & 35.62 & +14.78 [+11.76, +17.90]\\
-Density 2\% & 480 & \textbf{78.68} & 64.83 & +13.85 [+10.75, +17.30]\\
-Density 6\% & 480 & \textbf{39.21} & 26.88 & +12.33 [+9.69, +15.00]\\
-Slack 2 & 480 & \textbf{56.38} & 45.77 & +10.61 [+8.33, +13.03]\\
-Slack 8 & 480 & \textbf{61.51} & 45.94 & +15.57 [+13.19, +18.13]\\
-M=64 & 480 & \textbf{57.81} & 45.40 & +12.41 [+10.20, +14.64]\\
-M=256 & 480 & \textbf{60.08} & 46.30 & +13.78 [+11.59, +16.08]\\
+Rooms & 320 & \textbf{58.48} & 49.12 & $+9.36^{+3.26}_{-3.01}$\\
+Slalom & 320 & \textbf{42.75} & 27.66 & $+15.10^{+3.94}_{-3.64}$\\
+Blocks & 320 & \textbf{75.61} & 60.78 & $+14.82^{+4.20}_{-4.00}$\\
+Side 12 & 480 & \textbf{67.49} & 56.08 & $+11.41^{+2.99}_{-2.73}$\\
+Side 18 & 480 & \textbf{50.40} & 35.62 & $+14.78^{+3.12}_{-3.02}$\\
+Density 2\% & 480 & \textbf{78.68} & 64.83 & $+13.85^{+3.45}_{-3.10}$\\
+Density 6\% & 480 & \textbf{39.21} & 26.88 & $+12.33^{+2.67}_{-2.64}$\\
+Slack 2 & 480 & \textbf{56.38} & 45.77 & $+10.61^{+2.42}_{-2.28}$\\
+Slack 8 & 480 & \textbf{61.51} & 45.94 & $+15.57^{+2.56}_{-2.38}$\\
+M=64 & 480 & \textbf{57.81} & 45.40 & $+12.41^{+2.23}_{-2.21}$\\
+M=256 & 480 & \textbf{60.08} & 46.30 & $+13.78^{+2.30}_{-2.19}$\\
 \bottomrule
 \end{tabular}
-\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize Each row averages over the remaining factors; rows overlap and are not independent. Intervals resample scene clusters within family/side/density strata, preserving all reused slack/budget conditions and futures. MPRL uses independently reset scenarios; differences are percentage points. Bold marks the higher success in each row, including ties. No multiplicity adjustment.\end{minipage}
+\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize Each row averages over the remaining factors; rows overlap and are not independent. Intervals resample scene clusters within family/side/density strata, preserving all reused slack/budget conditions and futures. MPRL uses independently reset scenarios; differences are percentage points. Superscripts and subscripts give upper and lower deviations of the 95\% confidence interval. Bold marks the higher success in each row, including ties. No multiplicity adjustment.\end{minipage}
 \end{table}

@@ -21,6 +21,9 @@ the planning objective and route coverage.
 The Results section presents the findings as comparative achievements, using rounded
 headline numbers to highlight their magnitude. Supporting tables retain the
 precise values; detailed settings and confidence intervals are in the supplement.
+Symmetric intervals use an estimate with a plus/minus margin; asymmetric intervals
+show separate upper and lower deviations. These displays preserve the retained
+confidence limits exactly.
 Benchmark performance, reset-study coverage, memory, adaptive sampling, and
 revisits remain separate to preserve their protocol distinctions.
 
@@ -323,6 +326,7 @@ share of the broader gain. The reset-world advantage contracts from 13.09 to
 
 Recovered static A*/RRT* differ from their article descriptions, MPRL uses the
 documented implementation corrections, and DQN is unavailable. Studies remain retrospective and
-exploratory, within the synthetic fixed-route benchmark. No new graph-search
-novelty or real-world safety claim is made. New risk objectives, waiting, and
+exploratory, within the synthetic fixed-route benchmark. The contribution combines
+exact route preservation, slack-dependent storage, scenario-level certification,
+and controlled revisit comparisons. New risk objectives, waiting, and
 online replanning remain outside the current paper-refinement scope.

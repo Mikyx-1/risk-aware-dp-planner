@@ -8,7 +8,7 @@
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}lrrr@{}}
 \toprule
-Method & Success (\%) & Events/trial & Plan (ms)\\
+Method & Success (\%) $\uparrow$ & Events/trial $\downarrow$ & Plan (ms) $\downarrow$\\
 \midrule
 \multicolumn{4}{l}{Paired comparison; includes forecasting}\\
 DP & \textbf{90.6} & \textbf{0.110} & 48.9\\
@@ -17,10 +17,10 @@ MPRL & 87.6 & 0.178 & 354.7\\
 \multicolumn{4}{l}{Recovered references; method-specific timing scopes}\\
 A* & 75.0 & 0.406 & 0.56\\
 MDP & 63.6 & 0.478 & 252.0\\
-RRT* & 60.3 & 0.708 & 0.20\\
+RRT* & 60.3 & 0.708 & \textbf{0.20}\\
 \bottomrule
 \end{tabular}
 \par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize
-800 paired trials per method. Success means collision-free goal arrival; completion is 100\% except MDP (81\%). Bold marks best navigation outcomes. DP/MPRL costs include forecast allocation and setup; static A*/RRT* omit human forecasting. Timing scopes are detailed in Section~\ref{sec:timing}; complete precision appears in the supplement.
+800 paired trials per method. Success means collision-free goal arrival; completion is 100\% except MDP (81\%). Bold marks highest success, fewest events, and lowest reported planning time. DP/MPRL costs include forecast allocation and setup; static A*/RRT* omit human forecasting. Timing scopes are detailed in Section~\ref{sec:timing}; complete precision appears in the supplement.
 \end{minipage}
 \end{table}
