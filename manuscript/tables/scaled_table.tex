@@ -1,0 +1,25 @@
+% Presentation-only copy of generated/scaled_table.tex; empirical values retained.
+% Source SHA256: 8a00ef57087632936e066227a0025c6182216de5f7b10495b2c6e92d88e7b3f1
+\begin{table*}[t]
+\caption{Archived generated-map extensions with ten humans (100 trials per configuration)}
+\label{tab:scaled}
+\centering\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{rlrrrrr}
+\toprule
+Side & Method & Success (\%) & Goal (\%) & Events & Steps & Time (s)\\
+\midrule
+50 & DP & \textbf{93} & \textbf{100} & \textbf{0.07} & 99.26 & 0.17300\\
+50 & A* & 56 & \textbf{100} & 0.94 & 98.00 & 0.00138\\
+50 & MDP & 12 & 30 & 1.20 & 99.40 & 1.14268\\
+50 & RRT* & 46 & \textbf{100} & 0.96 & 98.00 & \textbf{0.00030}\\
+50 & MPRL & 67 & \textbf{100} & 0.44 & 98.32 & 0.59303\\
+100 & DP & \textbf{100} & \textbf{100} & \textbf{0.00} & 198.76 & 0.37266\\
+100 & A* & 67 & \textbf{100} & 0.46 & 198.00 & 0.00430\\
+100 & MDP & 63 & 89 & 0.51 & 198.34 & 2.76685\\
+100 & RRT* & 65 & \textbf{100} & 0.56 & 198.00 & \textbf{0.00066}\\
+100 & MPRL & 0 & 0 & 0.00 & --- & 1.19319\\
+\bottomrule
+\end{tabular}
+\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize Side: square-grid dimension. Steps: completed-route moves only. Bold: highest success/completion and lowest events/time within each map, including ties. Methods with no completed route are ineligible for event minima. On the 100-cell-side map MPRL has 100 no-complete-candidate failures, so its zero events do not indicate safe completion. These archived timings are separate from the fresh main study.\end{minipage}
+\end{table*}

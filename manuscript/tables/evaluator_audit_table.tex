@@ -1,0 +1,21 @@
+% Presentation-only copy of generated/evaluator_audit_table.tex; empirical values retained.
+% Source SHA256: ba4bb803df92b253cbaf84f791c0719ade129639669d3aaa8aa339647cc14c82
+\begin{table}[t]
+\caption{Evaluator-only audit of the same 800 fixed routes per method}
+\label{tab:evaluator}
+\centering\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{lrrrr}
+\toprule
+Method & \multicolumn{2}{c}{Total events} & \multicolumn{2}{c}{Safe goals}\\
+ & Index & Identity & Index & Identity\\
+\midrule
+DP & 82 & 88 & 730 & 725\\
+MPRL & 131 & 142 & 710 & 701\\
+A* & 311 & 325 & 608 & 600\\
+MDP & 361 & 382 & 512 & 509\\
+RRT* & 543 & 566 & 493 & 482\\
+\bottomrule
+\end{tabular}
+\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize Index: released evaluator matches changing list indices. Identity: stable human matching. Routes and executions are identical; these differences measure evaluation accounting, not a planner intervention.\end{minipage}
+\end{table}

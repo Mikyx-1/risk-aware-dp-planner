@@ -6,16 +6,16 @@ LATEXMK_FLAGS ?= -pdf -interaction=nonstopmode -halt-on-error
 
 COMMON_INPUTS = authors.tex references.bib IEEEtran.cls \
 	generated/numbers.tex generated/revision_numbers.tex generated/extension_numbers.tex
-MAIN_INPUTS = generated/released_numbers.tex \
-	generated/released_main_table.tex generated/released_aggregate_table.tex \
-	generated/revision_outcomes_table.tex generated/extension_summary_table.tex \
-	figures/revision_maps.pdf
-SUPPLEMENT_INPUTS = generated/main_table.tex generated/aggregate_table.tex \
-	generated/scaled_table.tex generated/evaluator_audit_table.tex \
-	generated/repair_audit_table.tex generated/revision_outcomes_table.tex \
-	generated/revision_sweep_table.tex generated/revision_exact_table.tex \
+MAIN_INPUTS = tables/benchmark_summary.tex tables/coverage_ablation.tex \
+	tables/adaptive_summary.tex figures/memory_comparison.pdf \
+	figures/crowded_navigation.pdf figures/coverage_sensitivity.pdf
+SUPPLEMENT_INPUTS = tables/main_table.tex tables/aggregate_table.tex \
+	tables/scaled_table.tex tables/evaluator_audit_table.tex \
+	tables/repair_audit_table.tex \
+	tables/revision_outcomes_table.tex tables/revision_sweep_table.tex \
+	generated/revision_exact_table.tex \
 	generated/revision_scaling_table.tex generated/extension_memory_table.tex \
-	figures/density_results.pdf figures/revision_maps.pdf
+	figures/density_results_mprl.pdf figures/revision_maps_mprl.pdf
 
 all: main.pdf
 

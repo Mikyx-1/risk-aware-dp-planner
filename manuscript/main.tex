@@ -18,7 +18,6 @@
 \input{generated/numbers}
 \input{generated/revision_numbers}
 
-\input{generated/released_numbers}
 \input{generated/extension_numbers}
 \title{Cutting the Grid Some Slack: Memory-Efficient Exact Planning for Human-Aware Navigation}
 \input{authors}
@@ -27,7 +26,7 @@
 \maketitle
 
 \begin{abstract}
-Exact route optimization among moving people is useful only if forecast storage, sampling effort, and route restrictions are controlled. We formulate fixed-route grid navigation as empirical collision-event minimization and develop three extensions of time-expanded dynamic programming (DP). Streamed identity-preserving statistics and arithmetic deadline-slack indexing preserve the exact route and deterministic ties while removing forecast-ensemble and dense time--grid storage. An adaptive forecast budget uses joint-scenario confidence intervals and a DP challenger to certify near-optimal model-expected event cost under independent reset sampling. A deadline-slack bound makes recent-history cycle elimination an exact no-revisit comparator, allowing controlled measurement of temporal flexibility. Synthetic measurements reduce peak memory from 295.3 to 34.5 MiB in the largest tested memory case. At a maximum of 16,384 forecasts, adaptive sampling saves 52.8\% of forecasts and 5.6\% of total planning time, but is slower at smaller budgets. Revisits strictly improve forecast cost in 43 of 320 primary conditions, with a small average held-out success gain. On eight published MPRL configurations, ordinary DP attains 90.6\% collision-free success versus 88.0\% for released MPRL. Exactness and certification concern event-count objectives under the specified models, rather than whole-route collision probability or real-world safety.
+Exact route optimization among moving people is useful only if forecast storage, sampling effort, and route restrictions are controlled. We formulate fixed-route grid navigation as empirical collision-event minimization and develop three extensions of time-expanded dynamic programming (DP). Streamed identity-preserving statistics and arithmetic deadline-slack indexing preserve the exact route and deterministic ties while removing forecast-ensemble and dense time--grid storage. An adaptive forecast budget uses joint-scenario confidence intervals and a DP challenger to certify near-optimal model-expected event cost under independent reset sampling. A deadline-slack bound makes recent-history cycle elimination an exact no-revisit comparator, allowing controlled measurement of temporal flexibility. Synthetic measurements reduce peak memory from 295.3 to 34.5 MiB in the largest tested memory case. At a maximum of 16,384 forecasts, adaptive sampling saves 52.8\% of forecasts and 5.6\% of total planning time, but is slower at smaller budgets. Revisits strictly improve forecast cost in 43 of 320 primary conditions, with a small average held-out success gain. On eight published MPRL configurations, ordinary DP attains 90.6\% collision-free success versus 87.6\% for MPRL. Exactness and certification concern event-count objectives under the specified models, rather than whole-route collision probability or real-world safety.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -201,63 +200,75 @@ The optimization endpoint is
 A revisiting selected route with $\Delta J=0$ does not establish a strict benefit. Paired held-out success is a separate endpoint and can favor either restriction.
 
 \section{Results}
-We evaluate both the navigation gains from exact route search and the cost of making that search practical. The comparisons below distinguish those gains from the effects of forecast sampling, model mismatch, and spatial revisits.
+We first test whether the memory representation preserves exact planning, then examine navigation outcomes and candidate coverage. Separate studies measure the tradeoffs of adaptive sampling and spatial revisits.
 
 \subsection{Experimental Setup}
 \label{sec:timing}
-We compare DP with released MPRL and MPRL-R on eight published configurations, totaling 800 paired trials. MPRL-R repairs candidate generation and filtering while retaining the learner and marginal-product score; both MPRL generators prohibit spatial revisits. Recovered A*, MDP, and RRT* are secondary references, with A*/RRT* using static geometry.
+We compare DP with MPRL~\cite{long2025} on eight published configurations, totaling 800 paired trials. Our MPRL implementation retains the published Q-learning and marginal-product scoring scheme; candidate-generation and filtering corrections are documented in the supplement. MPRL prohibits spatial revisits. Recovered A*, MDP, and RRT* are secondary references, with A*/RRT* using static geometry.
 
 Within each design, paired methods receive common forecasts and execution worlds, with routes fixed before execution. The published benchmark carries human-motion backtracking memory and priority order between forecasts and into execution. The procedural coverage and adaptive studies instead reset every forecast and execution independently. Failures remain in success denominators, and exposure ends at goal arrival.
 
-Planning costs retain each study's measured implementation and timing scope. The original paired benchmark includes forecasting and setup for DP, plus learning and candidate generation/filtering for MPRL-R. Released-MPRL timings use a later replay batch; the streaming extensions are measured separately. Full parameters, hardware, timing definitions, accounting audits, and paired uncertainty analyses appear in the supplement.
-
-\subsection{Published Benchmark}
-Our planner matches MPRL in the simple, single-human scenarios and substantially outperforms both MPRL variants in the most crowded configurations. The largest gain over released MPRL reaches 21 percentage points of collision-free success. MPRL retains small advantages at intermediate human counts, so the benefit of exact search is concentrated in the most crowded cases. Table~\ref{tab:main} shows this pattern across the published configurations.
-
-\input{generated/released_main_table}
-
-Across the full benchmark, DP raises collision-free success from about 88\% for released MPRL to 91\%, while also recording fewer collision events. DP and both MPRL variants reach the goal in every trial, so the improvement comes from avoiding collisions along completed routes.
-
-Exact planning is also substantially cheaper than MPRL-R in the original paired batch, reducing allocated planning time by roughly sevenfold even after including forecasting. Thus, in these settings, searching the full feasible route space improves navigation outcomes at a fraction of the learned candidate planner's cost. Table~\ref{tab:aggregate} summarizes the overall outcomes and the separately allocated planning costs.
-
-\input{generated/released_aggregate_table}
-
-\subsection{Candidate Coverage and Prediction Sensitivity}
-\label{sec:coverage}
-The reset-study ablations support searching beyond the candidate pool as a source of benefit. Under matched motion, DP improves collision-free success over MPRL-reset by about 13 percentage points. Rescoring the same candidates with DP's event-count objective produces little change in held-out success, whereas full DP finds a better forecast-cost optimum in roughly nine of ten planning records. Useful alternatives are therefore missing from the tested pool.
-
-Pool-count isolates rescoring on MPRL-reset's filtered candidates; Raw-pool-count also removes geometric filtering. This separate study uses independently reset procedural scenes and a smaller candidate budget than the published benchmark. An independent TE-Dijkstra implementation agrees with DP on the optimum cost and earliest arrival in every record, supporting the exact-search comparison even when tied routes differ.
-
-The benefit remains sensitive to prediction error. Doubling the stochastic motion weight at execution contracts the success advantage to about two percentage points, although a substantial advantage remains under the tested joint pauses. The execution gain therefore depends on prediction quality even when forecast optimization is exact. Table~\ref{tab:reset} compares the candidate-pool ablations and these prediction sensitivities; Figure~\ref{fig:revision-maps} illustrates the map geometry and selected routes in predetermined scenes.
-
-\input{generated/revision_outcomes_table}
-
-\begin{figure*}[t]
-\centering
-\includegraphics[width=\textwidth]{figures/revision_maps.pdf}
-\caption{Predetermined reset-study scenes from rooms, slalom barriers, and scattered blocks (side 18, density 6\%, slack 8, 256 forecasts). Lines show fixed routes and gray markers show human starts. Examples use the first scene seed, independent of outcomes.}
-\label{fig:revision-maps}
-\end{figure*}
+Planning costs retain each study's measured implementation and timing scope. The paired benchmark includes forecasting and setup for DP, plus learning and candidate generation/filtering for MPRL. The streaming extensions are measured separately. Full parameters, hardware, timing definitions, accounting audits, and paired uncertainty analyses appear in the supplement.
 
 \subsection{Exact Memory Representation}
 \label{sec:scaling}
-Streaming and slack indexing make exact planning substantially more memory-efficient while preserving its decisions. In the largest tested case, peak memory falls from about 295 to 35 MiB. All six matched cases return the same route, arrival, and integer cost as the dense reference. The planner therefore retains the exact optimizer at a fraction of its original storage cost.
+Streaming and slack indexing reduce peak memory while preserving every planning decision. In the largest measured case, peak process RSS falls from 295.3 to 34.5 MiB, an 88.3\% reduction. All six matched cases return the same route, arrival, and integer cost as the dense reference. Figure~\ref{fig:memory} shows the full comparison.
 
-These descriptive measurements use fresh processes, identical seeded forecasts, and small deadline slack. They concern the standalone streaming API; the earlier navigation benchmark retains shared forecast arrays. Table~\ref{tab:extensions} highlights the largest memory saving, with the full resource study and its timing scope in the supplement.
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/memory_comparison.pdf}
+\caption{Exact planning with lower peak process memory. All six dense/compact pairs preserve the route, arrival, and integer cost. Each backend has one fresh-process measurement per case, with 1000 forecasts and slack 2. RSS includes the interpreter and imports; bars describe measured cases without uncertainty estimates.}
+\label{fig:memory}
+\end{figure}
+
+These descriptive measurements use fresh processes, identical seeded forecasts, and small deadline slack. They concern the standalone streaming API; the earlier navigation benchmark retains shared forecast arrays. The supplement reports all resource values and timing scopes.
+
+\subsection{Published Benchmark}
+Our planner matches MPRL in the three single-human configurations and substantially outperforms it in the most crowded settings. At ten humans, DP achieves 84\% collision-free success versus 62\% for MPRL, with 0.20 versus 0.55 events per trial. MPRL retains small advantages at intermediate counts. Figure~\ref{fig:navigation} makes this crossover visible; the supplement retains every configuration and secondary baseline.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/crowded_navigation.pdf}
+\caption{Exact search gains in the crowded published configurations. Each point has 100 paired trials with common forecasts and executions on the $40\times40$ multi-human series; connecting lines are descriptive. DP trails slightly at intermediate counts, then leads MPRL at $K=8,10$. The three single-human configurations have separate layouts and remain in the supplementary tables.}
+\label{fig:navigation}
+\end{figure*}
+
+Across the full benchmark, DP raises collision-free success from 87.6\% for MPRL to 90.6\%, while also recording fewer collision events. Both planners reach the goal in every trial, so the improvement comes from avoiding collisions along completed routes.
+
+In the paired batch, DP lowers allocated planning cost from 354.7 to 48.9 ms, a 7.26-fold reduction including forecasting. Its overall success gain is 3.00 percentage points, with an exploratory paired 95\% interval of $[1.25,4.75]$. Table~\ref{tab:aggregate} summarizes overall outcomes and the method-specific planning costs.
+
+\input{tables/benchmark_summary}
+
+\subsection{Candidate Coverage and Prediction Sensitivity}
+\label{sec:coverage}
+The reset-study ablations support searching beyond the candidate pool as a source of benefit. Full DP improves the filtered pool's forecast-cost optimum in 869 of 960 planning records (90.5\%). Rescoring the same candidates changes matched-world success by only $-0.04$ percentage points, with exploratory paired interval $[-0.34,0.27]$. Table~\ref{tab:coverage} separates this scoring change from removing geometric filtering and searching the full feasible route space.
+
+Pool-count isolates rescoring on MPRL's filtered candidates; Raw-pool-count also removes geometric filtering. This separate study uses the same MPRL implementation with independently reset procedural scenes and a smaller candidate budget than the published benchmark. An independent TE-Dijkstra implementation agrees with DP on the optimum cost and earliest arrival in every record, supporting the exact-search comparison even when tied routes differ.
+
+\input{tables/coverage_ablation}
+
+Under matched motion, DP improves collision-free success over MPRL by 13.09 percentage points. Doubling the stochastic motion weight at execution contracts this advantage to 2.29 points, while the tested joint pauses retain an 11.78-point gain. Figure~\ref{fig:sensitivity} shows the paired differences and their uncertainty. Exact forecast optimization therefore remains sensitive to prediction quality. Complete outcome tables and predetermined map examples appear in the supplement.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/coverage_sensitivity.pdf}
+\caption{DP's collision-free success gain over MPRL under three reset-study execution laws. Points and exploratory 95\% intervals use 3000 paired stratified scene-cluster bootstrap replicates over 240 clusters, retaining all 960 planning records and their common futures within clusters. Intervals are conditional on the tested families and unadjusted for multiple comparisons.}
+\label{fig:sensitivity}
+\end{figure}
 
 \subsection{Adaptive Forecast Budget}
 Adaptive sampling can avoid much of the forecast-generation work when the maximum budget is large enough. At a cap of 16,384 forecasts, it approximately halves the number of forecasts and reduces total planning time by about 6\%. Most records receive a certificate, although reaching the cap can still leave a route uncertified.
 
-The computational benefit depends on the sampling regime. Smaller budgets are slower because moment accumulation and certificate checks outweigh any generation savings; tightening the tolerance also incurs overhead. Fixed and adaptive planners share identical reset forecast prefixes and held-out futures, and the reported times include certificate work. Table~\ref{tab:extensions} shows the tradeoff between forecasts avoided, total time, and certification.
+The computational benefit depends on the sampling regime. Smaller budgets are slower because moment accumulation and certificate checks outweigh any generation savings; tightening the tolerance also incurs overhead. Fixed and adaptive planners share identical reset forecast prefixes and held-out futures, and the reported times include certificate work. Table~\ref{tab:adaptive} separates forecasts avoided, total time, early stopping, and certification.
+
+\input{tables/adaptive_summary}
 
 An exact-population audit finds no incorrect certifications or bound violations, supporting the implementation. The certificate concerns model-expected event cost. Held-out success is slightly lower under adaptive sampling, and these outcomes establish neither a success improvement nor statistical equivalence.
 
 \subsection{Value of Spatial Revisits}
-Spatial revisits can improve the forecast optimum, but their average execution benefit is small. In the primary comparison, mean held-out success improves by less than 0.1 percentage point. Many selected revisiting routes tie the best no-revisit cost, so their selection alone does not demonstrate a benefit from revisiting. Some strict forecast-cost improvements worsen execution outcomes, and the low-slack subgroup can favor forbidding revisits.
+Spatial revisits strictly improve the forecast optimum in 43 of 320 primary conditions. Another 72 selected revisiting routes tie the best no-revisit cost, so their selection alone does not demonstrate a benefit. Mean held-out success improves by only 0.0946 percentage points. Some strict forecast-cost improvements worsen execution outcomes, and the low-slack subgroup can favor forbidding revisits.
 
-The exploratory pocket-hallway study finds a larger, though still modest, benefit where simple alternatives are scarce. These results support temporal flexibility as a useful mechanism in some scenes without establishing it as the explanation for the crowded-benchmark gain. Table~\ref{tab:extensions} summarizes the primary and exploratory comparisons alongside the resource results.
-
-\input{generated/extension_summary_table}
+The exploratory pocket-hallway study finds strict cost improvements in 33 of 120 conditions and a larger, though still modest, 0.7015-point success gain. These separately reported results support temporal flexibility in some scenes without establishing it as the explanation for the crowded-benchmark gain. The supplement gives both studies' full breakdowns.
 
 The revisit comparison uses identical forecast costs and held-out worlds for both route restrictions. Forecast and evaluation batches are separately initialized and seeded, while retaining carryover dependence within each batch. The exact no-revisit comparator makes this ablation practical at small slack by substantially reducing the labels needed by the full-history reference. Larger slack remains expensive. Small-grid enumeration verifies optimum costs, arrivals, and exact routes; full protocols and resource comparisons appear in the supplement.
 
