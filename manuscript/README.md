@@ -24,16 +24,24 @@ precise values; detailed settings and confidence intervals are in the supplement
 Benchmark performance, reset-study coverage, memory, adaptive sampling, and
 revisits remain separate to preserve their protocol distinctions.
 
-The main paper has four tables: per-configuration and aggregate published-benchmark
-results, reset-world outcomes, and a compact summary of the three extensions. One figure illustrates
-predetermined reset-study maps.
-It includes evaluation and generation controls, 960 reset planning records with
+The paper uses one baseline name, **MPRL**, for the implementation retaining the
+published Q-learning and marginal-product score with documented candidate-generation
+and filtering corrections. Its existing repaired-implementation results supply all
+MPRL benchmark comparisons. The reset study uses that implementation with a smaller
+candidate budget and independently reset scenarios; it is a separate protocol,
+not a second baseline version. Released-planner replay evidence remains retained
+locally but is not presented as another comparator.
+
+The main paper has three figures: the six-case memory-savings comparison (Fig. 1),
+the crowded-navigation comparison, and reset-study prediction sensitivity. Three
+compact tables summarize benchmark outcomes, candidate-pool coverage, and adaptive
+forecast budgets. Per-configuration results, full reset-world outcomes, detailed
+extension results, and predetermined map illustrations appear in the supplement.
+It includes evaluation and scoring controls, 960 reset planning records with
 candidate-pool and prediction-sensitivity ablations, and independent exact
 verification. The 54-condition computational study, two archived 100-trial
-warehouse extensions and detailed factor tables appear in the supplement;
-the reset-study map figure also appears there. Released MPRL uses verified
-reconstructions of the original common worlds; experiments with different
-protocols, source revisions, or timing scopes remain separate. Extension studies
+warehouse extensions and detailed factor tables appear in the supplement.
+Experiments with different protocols, source revisions, or timing scopes remain separate. Extension studies
 report exact memory savings, adaptive budgets including small-budget overhead,
 and paired revisit effects. The adaptive population certificate applies to
 independently reset scenarios; it does not cover the original carryover
@@ -49,9 +57,25 @@ are excluded from the repository. Existing local evidence is preserved.
 - `main.tex`, `supplement.tex`, `references.bib`, `IEEEtran.cls`: paper, supplement,
   verified bibliography, and the unmodified IEEEtran 1.8b class (license in file).
 - `authors.tex`: the shared author block, currently omitted.
-- `generated/*.tex`: the numerical definitions and tables referenced by the papers.
-- `figures/density_results.pdf` and `figures/revision_maps.pdf`: required figure
-  inputs, tracked as exceptions to the exclusion of generated PDFs.
+- `generated/*.tex`: frozen numerical definitions and original tables, preserved
+  with their historical labels and provenance.
+- `tables/*.tex`: presentation copies of the frozen tables using the single MPRL
+  baseline name; their comments identify the original inputs. Regeneration of the
+  historical inputs does not overwrite these presentation copies.
+- `figures/memory_comparison.pdf`, `figures/crowded_navigation.pdf`, and
+  `figures/coverage_sensitivity.pdf`: main-paper figure inputs. The memory plot
+  is the retained original Fig. 1; the other two use the frozen summaries and
+  the single MPRL baseline name.
+- `figures/density_results_mprl.pdf` and `figures/revision_maps_mprl.pdf`: supplement
+  figure inputs, tracked as exceptions to the exclusion of generated PDFs. The original
+  `figures/density_results.pdf` and `figures/revision_maps.pdf` remain preserved.
+
+`python tables/prepare_presentation.py` reproduces the supplementary presentation
+copies and legend-only figure edits from retained inputs.
+`python tables/restore_result_figures.py` redraws the main navigation and
+sensitivity plots from frozen TeX summaries using Matplotlib. Both leave the
+frozen inputs unchanged and run no planners or simulations. A routine LaTeX
+build uses the retained PDFs and needs neither script.
 
 From `manuscript/`, build the submission using a LaTeX installation with latexmk,
 AMS math, booktabs, hyperref, placeins, flafter and the IEEEtran bibliography style:
@@ -209,6 +233,9 @@ on the current checkout, rather than the archived runtime measurements.
 
 ## Rerun released MPRL on the shared worlds
 
+This historical replay and its retained results are not part of the current
+single-MPRL paper comparison. The recipes below do not reopen experimentation.
+
 This replay requires the locally retained original trial records and manifest,
 plus the pinned sources. From the repository root, use a new output prefix:
 
@@ -281,13 +308,10 @@ DP exactly minimizes finite-forecast expected event count; MPRL uses a different
 marginal-product score. Only DP and TE-Dijkstra share the exact objective.
 Expected event count is distinct from whole-route collision probability.
 
-On the published configurations, DP ties MPRL-R at the three single-human settings,
+On the published configurations, DP ties MPRL at the three single-human settings,
 trails by 1/2/4 percentage points at K=2/4/6, and leads by 9/22 points at K=8/10.
 Aggregate success is 90.625% versus 87.625%; original-batch mean allocated planning
 cost is 0.04888 versus 0.35468 seconds (7.26-fold ratio).
-Released MPRL achieves 88.00% success and 0.170 events per trial, with 100%
-completion. Its success is 73%/63% at K=8/10 versus DP's 80%/84%. Replay planning
-cost averages 0.20448 seconds under the separately declared later-batch allocation.
 
 Main-study forecasts retain source backtracking/priority carryover, and execution
 inherits forecast-conditioned hidden state with private random innovations. The
@@ -297,8 +321,8 @@ Small exact examples isolate a benefit from revisits without assigning their
 share of the broader gain. The reset-world advantage contracts from 13.09 to
 2.29 points under tested parameter mismatch, retained as a limitation.
 
-Recovered static A*/RRT* differ from their article descriptions, MPRL-R is a
-declared modification, and DQN is unavailable. Studies remain retrospective and
+Recovered static A*/RRT* differ from their article descriptions, MPRL uses the
+documented implementation corrections, and DQN is unavailable. Studies remain retrospective and
 exploratory, within the synthetic fixed-route benchmark. No new graph-search
 novelty or real-world safety claim is made. New risk objectives, waiting, and
 online replanning remain outside the current paper-refinement scope.

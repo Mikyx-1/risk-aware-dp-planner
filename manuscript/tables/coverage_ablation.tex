@@ -1,0 +1,21 @@
+% Presentation-only summary of generated/revision_outcomes_table.tex; empirical values retained.
+% Source SHA256: 9a732d3e4fb8b537b3e6489f02a0eb6abcef2fb98088fcf22f2bfd3e77db86ab
+\begin{table}[t]
+\caption{Candidate coverage, beyond changing the score}
+\label{tab:coverage}
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Route selection & Forecast events $\downarrow$ & Success (\%) $\uparrow$\\
+\midrule
+MPRL & 1.1571 & 45.85\\
+Pool-count & 1.1516 & 45.81\\
+Raw-pool-count & 1.1242 & 46.22\\
+Full DP & \textbf{0.7027} & \textbf{58.95}\\
+\bottomrule
+\end{tabular}
+\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize
+960 reset-study planning records from 240 scene clusters; 16 paired matched-motion futures per record. All plans complete. Pool-count rescores the same filtered candidates; Raw-pool-count also removes geometric filtering. Forecast events are selected-route empirical means. The independent exact reference agrees with DP on optimum cost and earliest arrival in all records.
+\end{minipage}
+\end{table}

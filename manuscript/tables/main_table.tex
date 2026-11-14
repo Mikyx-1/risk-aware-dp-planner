@@ -1,0 +1,24 @@
+% Presentation-only copy of generated/main_table.tex; empirical values retained.
+% Source SHA256: d45ad9c671d18a1b10885a90c3b376577de535d90d7a5c2c17042ff97379c7c0
+\begin{table*}[t]
+\caption{Fresh paired outcomes on the eight published configurations (100 trials each)}
+\label{tab:main}
+\centering\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{llrrrrrrrrrrr}
+\toprule
+Grid & $K$ & $T$ & \multicolumn{2}{c}{DP} & \multicolumn{2}{c}{A*} & \multicolumn{2}{c}{MDP} & \multicolumn{2}{c}{RRT*} & \multicolumn{2}{c}{MPRL}\\
+ & & & S & C & S & C & S & C & S & C & S & C\\
+\midrule
+$10\times10$ & 1 (crossing) & 20 & 95 & 0.05 & 86 & 0.18 & 80 & 0.22 & 70 & 0.35 & 95 & 0.05\\
+$20\times20$ & 1 (crossing) & 40 & 99 & 0.01 & 97 & 0.10 & 95 & 0.04 & 79 & 0.36 & 99 & 0.01\\
+$40\times40$ & 1 (crossing) & 80 & 100 & 0.00 & 100 & 0.00 & 98 & 0.02 & 78 & 0.25 & 100 & 0.00\\
+$40\times40$ & 2 & 80 & 96 & 0.05 & 87 & 0.14 & 93 & 0.14 & 82 & 0.40 & 97 & 0.04\\
+$40\times40$ & 4 & 80 & 88 & 0.13 & 76 & 0.44 & 61 & 0.39 & 52 & 0.74 & 90 & 0.11\\
+$40\times40$ & 6 & 80 & 83 & 0.21 & 60 & 0.56 & 41 & 0.68 & 49 & 0.91 & 87 & 0.15\\
+$40\times40$ & 8 & 80 & 80 & 0.23 & 50 & 0.98 & 23 & 1.08 & 40 & 1.49 & 71 & 0.51\\
+$40\times40$ & 10 & 80 & 84 & 0.20 & 44 & 0.85 & 18 & 1.25 & 32 & 1.16 & 62 & 0.55\\
+\bottomrule
+\end{tabular}
+\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize S: collision-free goal success (\%); C: mean physical collision events per trial. Unsuccessful plans remain in denominators. All methods use the same execution within each trial.\end{minipage}
+\end{table*}

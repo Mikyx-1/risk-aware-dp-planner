@@ -1,0 +1,20 @@
+% Presentation-only copy of generated/aggregate_table.tex; empirical values retained.
+% Source SHA256: 3cf7feb0302ca00a1fcbd37cc4d08d0b39af2cf7602fd7b34102f2e92d8f5027
+\begin{table}[t]
+\caption{Fresh study aggregates over 800 trials per method}
+\label{tab:aggregate}
+\centering\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{lrrrr}
+\toprule
+Method & Success (\%) & Goal (\%) & Events & Time (s)\\
+\midrule
+DP & 90.625 & 100.000 & 0.11000 & 0.04888\\
+A* & 75.000 & 100.000 & 0.40625 & 0.00056\\
+MDP & 63.625 & 81.000 & 0.47750 & 0.25203\\
+RRT* & 60.250 & 100.000 & 0.70750 & 0.00020\\
+MPRL & 87.625 & 100.000 & 0.17750 & 0.35468\\
+\bottomrule
+\end{tabular}
+\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize Each of eight fixed configurations receives equal weight. Goal: completion with or without collision. Time includes the method-specific planning scope described in the supplementary experimental protocol.\end{minipage}
+\end{table}

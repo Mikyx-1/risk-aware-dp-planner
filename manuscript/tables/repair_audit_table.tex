@@ -1,0 +1,18 @@
+% Presentation-only copy of generated/repair_audit_table.tex; empirical values retained.
+% Source SHA256: 53d9c5fe753bb1fda740e738c034d1567559246ff6c78bc4cdbabc69443167a7
+\begin{table}[t]
+\caption{Fixed-candidate score audit}
+\label{tab:repair}
+\centering\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{rrrr}
+\toprule
+Side & Seeds & Changed & $\Delta\hat C$\\
+\midrule
+10 & 10 & 3 & 0.00117\\
+20 & 10 & 0 & 0.00000\\
+40 & 10 & 7 & 0.00586\\
+\bottomrule
+\end{tabular}
+\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize Ten seeds per grid size. Changed: MPRL-score versus stable-event-score route changes on the same MPRL candidate pool. $\Delta\hat C$: mean excess empirical events of the source-score choice; not a held-out execution effect.\end{minipage}
+\end{table}

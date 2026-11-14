@@ -1,0 +1,22 @@
+% Presentation-only summary of generated/extension_summary_table.tex and supplement.tex's native adaptive table.
+% Generated source SHA256: bf51fb6d0df1ce76c585b6311640d1c39064b165f38ff2b73ebfc5ec606ea322
+% Display precision and early-stop counts match the retained previous main-paper PDF.
+% Previous PDF SHA256: b73460a3926290e57910a680bb2ff41870ca10323cc35732d3842e0f04bb019e
+\begin{table}[t]
+\caption{Adaptive sampling: generation savings and total planning cost}
+\label{tab:adaptive}
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+Forecast cap & Saved (\%) & Time change & Early & Certified\\
+\midrule
+256 & 0.0 & $+125.2\%$ & 0/48 & 3/48\\
+2,000 & 16.5 & $+71.0\%$ & 12/48 & 18/48\\
+16,384 & 52.8 & $-5.6\%$ & 32/48 & 38/48\\
+\bottomrule
+\end{tabular}
+\par\smallskip\begin{minipage}{0.98\linewidth}\footnotesize
+48 paired reset-study records at each cap. Saved denotes forecasts avoided relative to the fixed cap; time includes forecasting, moment accumulation, and certificate checks. Negative time change is faster. Early counts stopping before the cap; certification may also occur at the cap. Complete values and settings appear in the supplement.
+\end{minipage}
+\end{table}
