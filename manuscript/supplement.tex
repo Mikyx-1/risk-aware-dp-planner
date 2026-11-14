@@ -74,19 +74,19 @@ Primary reported endpoints are collision-free goal success, goal completion, and
 
 No-path, incomplete, and over-deadline trials remain in success denominators. A method that never moves can record zero collision events while providing no useful service; event counts are always interpreted with completion. Travel length is reported in moves among completed routes. No post-arrival exposure is counted.
 
-We estimate DP--MPRL differences by resampling paired outcomes within each configuration, retaining 100 trials per stratum and forming 10000 percentile-bootstrap replicates with seed 20261107. The reported 95\% intervals are exploratory, endpoint-wise, and unadjusted for multiple comparisons. They describe variability conditional on the tested configurations and motion model.
+We estimate DP--MPRL differences by resampling paired outcomes within each configuration, retaining 100 trials per stratum and forming 10000 percentile-bootstrap replicates with seed 20261107. The reported 95\% intervals are exploratory, endpoint-wise, and unadjusted for multiple comparisons. They describe variability conditional on the tested configurations and motion model. Uncertainty uses $\pm$ for symmetric intervals and separate upper/lower deviations otherwise.
 
 \begin{table}[t]
 \caption{Paired benchmark improvements of DP over MPRL, with exploratory 95\% bootstrap intervals. Event reduction is per trial; positive values favor DP.}
 \label{tab:benchmark-uncertainty}
 \centering\footnotesize
 \setlength{\tabcolsep}{3pt}
-\begin{tabular}{lrr}
+\begin{tabular}{lr}
 \toprule
-Endpoint & Improvement & 95\% interval\\
+Endpoint & Improvement (95\% CI)\\
 \midrule
-Success gain (pp) & \SuccessGain & \SuccessCI\\
-Event reduction & \EventReduction & \EventCI\\
+Success gain (pp) & $\SuccessGain\pm1.750$\\
+Event reduction & $\EventReduction^{+0.03500}_{-0.03250}$\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -152,9 +152,9 @@ Intervals use 3000 paired percentile-bootstrap replicates, resampling scene clus
 \subsection{Matched Optima and Mechanism Evidence}
 DP and TE-Dijkstra agree on integer event-count optimum and earliest optimal arrival in all \RevisionPlans\ planning records. Table~\ref{tab:exact} reports their implementation costs. Small differences in realized success are possible because equally optimal routes can differ; agreement of the empirical objective does not imply identical future outcomes.
 
-DP strictly improves the filtered candidate pool's optimum in \RevisionCoverageImprovements\ of \RevisionPlans\ records. Rescoring alone changes \RevisionScoreChanges\ selected routes, yet its matched-world success difference relative to MPRL is $-0.04$ percentage points, with paired interval $[-0.34,0.27]$. Thus better empirical scoring on a fixed candidate pool need not improve collision-free success. The selected DP route revisits a cell in \RevisionRevisitPlans\ records. In \RevisionRevisitTrials\ small crossing-corridor trials, exact search with visited-set labels shows a strictly lower forecast event count when revisits are allowed in \RevisionRevisitImprovements\ cases, with mean reduction \RevisionRevisitReduction. These tiny examples isolate the mechanism; they do not quantify its share of the broad-study advantage or establish its population benefit.
+DP strictly improves the filtered candidate pool's optimum in \RevisionCoverageImprovements\ of \RevisionPlans\ records. Rescoring alone changes \RevisionScoreChanges\ selected routes, yet its matched-world success difference relative to MPRL is $-0.04^{+0.31}_{-0.30}$ percentage points (paired 95\% CI). Thus better empirical scoring on a fixed candidate pool need not improve collision-free success. The selected DP route revisits a cell in \RevisionRevisitPlans\ records. In \RevisionRevisitTrials\ small crossing-corridor trials, exact search with visited-set labels shows a strictly lower forecast event count when revisits are allowed in \RevisionRevisitImprovements\ cases, with mean reduction \RevisionRevisitReduction. These tiny examples isolate the mechanism; they do not quantify its share of the broad-study advantage or establish its population benefit.
 
-Under matched reset motion, DP attains \ResetDP\ success versus \ResetMPRL\ for MPRL, a \ResetGain\ percentage-point difference with interval \ResetCI. At the denser 6\% setting, the difference is 12.33 points with interval $[9.69,15.00]$, supporting a crowded-setting advantage on these new maps. With factor misspecification, success is \MismatchDP\ versus \MismatchMPRL, and the difference shrinks to \MismatchGain\ points (\MismatchCI). Under joint pauses the difference is \PauseGain\ points (\PauseCI). Exact finite-sample search therefore does not eliminate prediction sensitivity.
+Under matched reset motion, DP attains \ResetDP\ success versus \ResetMPRL\ for MPRL, a $\ResetGain^{+2.24}_{-2.11}$ percentage-point difference (95\% CI). At the denser 6\% setting, the difference is $12.33^{+2.67}_{-2.64}$ points (95\% CI), supporting a crowded-setting advantage on these new maps. With factor misspecification, success is \MismatchDP\ versus \MismatchMPRL, and the difference shrinks to $\MismatchGain^{+1.54}_{-1.35}$ points (95\% CI). Under joint pauses the difference is $\PauseGain^{+2.03}_{-1.87}$ points (95\% CI). Exact finite-sample search therefore does not eliminate prediction sensitivity.
 
 \input{generated/revision_exact_table}
 
@@ -214,7 +214,7 @@ These measurements concern the standalone streaming API; the earlier comparison 
 \subsection{Independent Joint Scenarios and Target Quantity}
 Fix the map, robot and human endpoints, deadline, and motion-model parameters before sampling. Each observation $X_i$ is a complete joint human scenario, with positions, priority order, and backtracking memory independently reset to their specified initial state. Innovations are independent across scenarios. Humans and times within a scenario can be dependent. This is the reset-world protocol; it is not the original carryover benchmark, whose execution law also inherits forecasting state.
 
-Let $\mathcal P$ contain all deadline-feasible, no-wait routes ending at their first goal arrival, including spatial revisits. For a time-expanded transition $e=(t,u,v)$, let $Y_i(e)\in[0,K]$ count scenario $i$'s stable-identity human events on that move. Define
+Let $\mathcal P$ contain all deadline-feasible, no-wait routes ending at their first goal arrival, including spatial revisits. For a time-expanded transition $e=(t,u,v)$, let $Y_i(e)$ count scenario $i$'s stable-identity human events on that move, with $0\leq Y_i(e)\leq K$. Define
 \begin{equation}
  \mu(e)=\E[Y_i(e)],\qquad
  R(p)=\sum_{e\in p}\mu(e),\quad R^*=\min_{p\in\mathcal P}R(p).
@@ -252,16 +252,16 @@ For $K>0$, define $x_n(e)=\bar Y_n(e)/K$ and the Bernoulli relative entropy
 \end{equation}
 using continuous boundary conventions. Let
 \begin{equation}
- \mathcal C_n(e)=\{z\in[0,1]:\operatorname{kl}(x_n(e),z)\leq b/n\},
+ \mathcal C_n(e)=\{z:0\leq z\leq1,\ \operatorname{kl}(x_n(e),z)\leq b/n\},
 \end{equation}
-with endpoints $\ell_n^{\rm KL}(e)=K\min\mathcal C_n(e)$ and $u_n^{\rm KL}(e)=K\max\mathcal C_n(e)$. These are valid for bounded observations, even though $Y_i$ is not Bernoulli. For $Z\in[0,1]$, convexity gives $\E[e^{\lambda Z}]\leq1-\E[Z]+\E[Z]e^\lambda$ for all real $\lambda$~\cite{garivier2011}. Multiplying over independent observations and optimizing the Chernoff parameter gives tail probability at most $\exp[-n\operatorname{kl}(x,\E Z)]$. Inversion and a union bound over both tails, transitions, and checks give simultaneous KL coverage with failure probability at most $\delta_{\rm KL}$.
+with endpoints $\ell_n^{\rm KL}(e)=K\min\mathcal C_n(e)$ and $u_n^{\rm KL}(e)=K\max\mathcal C_n(e)$. These are valid for bounded observations, even though $Y_i$ is not Bernoulli. For $0\leq Z\leq1$, convexity gives $\E[e^{\lambda Z}]\leq1-\E[Z]+\E[Z]e^\lambda$ for all real $\lambda$~\cite{garivier2011}. Multiplying over independent observations and optimizing the Chernoff parameter gives tail probability at most $\exp[-n\operatorname{kl}(x,\E Z)]$. Inversion and a union bound over both tails, transitions, and checks give simultaneous KL coverage with failure probability at most $\delta_{\rm KL}$.
 
 Intersect the bands:
 \begin{align}
  \ell_n(e)&=\max\{\ell_n^{\rm EB}(e),\ell_n^{\rm KL}(e)\},\\
  u_n(e)&=\min\{u_n^{\rm EB}(e),u_n^{\rm KL}(e)\}.
 \end{align}
-A final union bound yields an event $\mathcal A$ with probability at least $1-\delta$ on which $\ell_n(e)\leq\mu(e)\leq u_n(e)$ for every transition and scheduled check. Dependence between transitions is harmless for this union bound. For $n=1$, use $[0,K]$; for $K=0$, the transition costs are structurally zero. This is a finite-check guarantee, not an unrestricted confidence sequence. No separate union bound over exponentially many routes is required.
+A final union bound yields an event $\mathcal A$ with probability at least $1-\delta$ on which $\ell_n(e)\leq\mu(e)\leq u_n(e)$ for every transition and scheduled check. Dependence between transitions is harmless for this union bound. For $n=1$, use lower and upper endpoints 0 and $K$; for $K=0$, the transition costs are structurally zero. This is a finite-check guarantee, not an unrestricted confidence sequence. No separate union bound over exponentially many routes is required.
 
 \subsection{The DP Route-Gap Certificate}
 At a scheduled check, ordinary count-DP selects empirical optimum $p$. Define
@@ -292,7 +292,7 @@ Shared time-expanded transitions cancel; distinct uses of a spatial edge at diff
 
 If the final bound exceeds $\varepsilon$, the algorithm returns the maximum-budget empirical route explicitly uncertified, with its achieved bound. Exhausting the budget and repeatedly selecting the same route do not establish certification. With identical seeded prefixes and deterministic ties, an exhausted adaptive run agrees with fixed-budget count-DP. The fixed-budget comparator uses the same reset source and cap; neither method receives execution futures. If the robot starts at the goal, a structural zero-regret certificate requires no forecasts. Zero tolerance can otherwise remain uncertified, including because of conservative numerical guards.
 
-The bound is worst pairwise regret over a rectangular set of transition means. That box can include means inconsistent with any joint trajectory law, making it conservative. Upper costs on the incumbent and lower costs elsewhere are an established induced-scenario construction in interval regret~\cite{assuncao2017}, and the challenger also has prior art in confidence-adjusted combinatorial oracles~\cite{chen2014,cao2019}. We do not claim a new general pure-exploration method or optimal sample complexity. Here each scenario reveals a correlated vector of transition observations rather than an individually chosen arm. The adaptation supplies correct scenario moments, explicit reset assumptions, bounded-budget semantics, and measured forecast-inclusive costs.
+The bound is worst pairwise regret over a rectangular set of transition means. That box can include means inconsistent with any joint trajectory law, making it conservative. Upper costs on the incumbent and lower costs elsewhere define an induced scenario in interval regret~\cite{assuncao2017}; confidence-adjusted combinatorial oracles use incumbent/challenger comparisons~\cite{chen2014,cao2019}. For human-motion planning, each sampled scenario reveals a correlated vector of transition observations. Scenario-level moments preserve this dependence, independent resets between scenarios justify the confidence bands, and the forecast cap gives explicit certification and exhaustion semantics. The measured implementation accounts for forecasting, moment accumulation, route selection, and certificate checks.
 
 \subsection{Numerical and Implementation Conventions}
 Observed-zero KL endpoints use $K(1-e^{-b/n})$; observed-all-$K$ lower endpoints use $Ke^{-b/n}$. Interior endpoints are obtained by monotone inversion with outer brackets. The implementation widens the inversion threshold and pads endpoints, inflates variance for subtraction roundoff, rejects unsupported cumulative ranges, and adds a positive final gap guard. These choices are checked against high-precision calculations and exhaustive route enumeration; the real-arithmetic proof is not a formal verification of floating-point execution.
@@ -340,7 +340,7 @@ A loop closed by the move from time $t$ to $t+1$ has length at most $B$ by~\eqre
 Two prefixes sharing time and suffix have the same current cell and future transition costs. For any common suffix-feasible completion meeting the deadline, a return to a forgotten cell of either prefix would contradict the same bound. Hence their feasible completions coincide despite different older histories. Keeping the smaller prefix cost therefore preserves the elementary optimum. For equal prefix costs, retaining the smaller reversed action sequence preserves the existing deterministic action tie: a common future extension contributes the same more-recent actions before that comparison. Goal labels are evaluated without expansion, and minimizing cost before arrival time proves the stated optimum and earliest-arrival rule. For $B=0$, every deadline-feasible route is already elementary and ordinary cell--time labels suffice.
 \end{IEEEproof}
 
-For raw slack 0/1 no route can revisit. At slack 2/3, every possible repeat is an immediate backtrack, so prohibiting backtracking already gives an exact elementary comparator. This covers the original benchmark's two extra moves, but does not assign its success difference to revisits. Recent-history cycle elimination and elementarity relaxations are established~\cite{irnich2006,righini2008}. The deadline supplies a checkable sufficient history length for this specific feasible set; priority of the elementary slack inequality is not established.
+For raw slack 0/1 no route can revisit. At slack 2/3, every possible repeat is an immediate backtrack, so prohibiting backtracking gives an exact elementary comparator. This covers the original benchmark's two extra moves, but does not assign its success difference to revisits. The deadline bound supplies a checkable sufficient history length for recent-history cycle elimination and elementarity relaxations~\cite{irnich2006,righini2008}. Retaining that suffix enforces the no-revisit restriction exactly for deadline-feasible completed routes, enabling a controlled comparison with unrestricted DP under identical time-dependent costs.
 
 The implementation keys labels by time and at most $B$ recent spatial vertices, checks cardinal legality and $t+d_g(v)\leq T$, truncates the suffix, and retains packed traceback records. Both dense and compact supplied counts are accepted without regenerating forecasts. At a fixed endpoint there are at most $4^{\max(B-1,0)}$ suffixes. A straightforward bound is $O(T|V|4^B)$ labels/extensions, with $O(\max(B,1))$ membership/copy work per extension. Reversed-action ranks contain $O(T)$ bits, adding big-integer overhead; the label bound is not a unit-bit time bound. Cost dictionaries use two rolling layers while traceback retains created records. Dependence on slack remains exponential; any parameterized interpretation relies on bounded grid degree.
 
@@ -372,9 +372,9 @@ All & 43/320 & 0.003333 & $+0.0946$\\
 \end{tabular}
 \end{table}
 
-Unrestricted DP selects revisiting routes in 115 conditions; 72 have tied optima ($\Delta J=0$), so those selections do not show that revisits were necessary for a lower objective. Mean held-out success is 55.2856\% versus 55.1910\%, with exploratory 95\% scene-cluster interval $[+0.0159,+0.1703]$ points for their difference. Mean held-out event reduction is 0.001318. Among the 43 strict-gap conditions, 29 success differences are positive, 12 negative, and two zero. Their mean gain, $+0.6768$ points, is an outcome-selected descriptive subgroup, not an independent confirmatory test. The worst strict-gap condition loses 8.7891 success points despite the lower forecast cost.
+Unrestricted DP selects revisiting routes in 115 conditions; 72 have tied optima ($\Delta J=0$), so those selections do not show that revisits were necessary for a lower objective. Mean held-out success is 55.2856\% versus 55.1910\%, a difference of $+0.0946^{+0.0757}_{-0.0787}$ percentage points (exploratory 95\% scene-cluster CI). Mean held-out event reduction is 0.001318. Among the 43 strict-gap conditions, 29 success differences are positive, 12 negative, and two zero. Their mean gain, $+0.6768$ points, is an outcome-selected descriptive subgroup, not an independent confirmatory test. The worst strict-gap condition loses 8.7891 success points despite the lower forecast cost.
 
-After inspection of the primary results, an exploratory pocket-hallway family tests scarcity of simple alternative routes. It uses sides 6/10, 2/6 humans, slack 2/4/6, and ten seeds: 120 conditions in 20 clusters. Strict forecast improvements occur in 33 conditions, with mean forecast-event gap 0.06169 and overall success gain $+0.7015$ points (exploratory cluster interval $[+0.0927,+1.6341]$). These post-primary results remain separate. They support temporal delay via closed excursions as a mechanism, while negative outcomes and small primary gains preclude a general safety claim.
+After inspection of the primary results, an exploratory pocket-hallway family tests scarcity of simple alternative routes. It uses sides 6/10, 2/6 humans, slack 2/4/6, and ten seeds: 120 conditions in 20 clusters. Strict forecast improvements occur in 33 conditions, with mean forecast-event gap 0.06169 and overall success gain $+0.7015^{+0.9326}_{-0.6088}$ percentage points (exploratory 95\% cluster CI). These post-primary results remain separate. They support temporal delay via closed excursions as a mechanism, while negative outcomes and small primary gains preclude a general safety claim.
 
 \subsection{Resource Value and Slack Cost}
 A separate reference study uses open maps, sides 6/8, slack 0/2, two humans, and three seeds per condition. The Python bounded-history and unoptimized full-visited-set implementations share compact counts and agree on exact selected route, arrival, and integer cost in every measured pair. On side 8/slack 2, bounded history creates 314 labels versus 121549; median selection is 1.43 versus 406.04 ms, and maximum fresh-process peak RSS is 33.90 versus 120.52 MiB. Median forecast-inclusive cost is 4.48 versus 409.02 ms.

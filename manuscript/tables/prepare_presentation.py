@@ -6,6 +6,7 @@ generate forecasts, recompute outcomes, or overwrite generated evidence.
 """
 from __future__ import annotations
 
+from decimal import Decimal
 import hashlib
 from pathlib import Path
 import re
@@ -15,6 +16,36 @@ import zlib
 HERE = Path(__file__).resolve().parent
 MANUSCRIPT = HERE.parent
 GENERATED = MANUSCRIPT / "generated"
+
+
+def confidence_interval_deviations(display: str) -> str:
+    """Express retained sweep intervals as deviations without changing endpoints."""
+    intervals = re.compile(
+        r"([+-]?\d+\.\d{2}) \[([+-]?\d+\.\d{2}), ([+-]?\d+\.\d{2})\]"
+    )
+    restored = []
+
+    def replace(match: re.Match[str]) -> str:
+        estimate, lower, upper = map(Decimal, match.groups())
+        assert lower <= estimate <= upper
+        lower_deviation = estimate - lower
+        upper_deviation = upper - estimate
+        upper_text = f"{upper_deviation:.2f}"
+        lower_text = f"{lower_deviation:.2f}"
+        # Check the displayed deviations, including their formatting precision.
+        assert estimate - Decimal(lower_text) == lower
+        assert estimate + Decimal(upper_text) == upper
+        rendered = f"${match[1]}^{{+{upper_text}}}_{{-{lower_text}}}$"
+        restored.append((rendered, match[0]))
+        return rendered
+
+    converted, count = intervals.subn(replace, display)
+    assert count == 11
+    original = converted
+    for rendered, interval in restored:
+        original = original.replace(rendered, interval)
+    assert original == display  # All other values and text are unchanged.
+    return converted
 
 
 def presentation_tables() -> None:
@@ -33,9 +64,12 @@ def presentation_tables() -> None:
         if name == "main_table.tex":
             display = display.replace(" MPRL denotes repaired MPRL.", "")
         elif name == "revision_sweep_table.tex":
+            display = confidence_interval_deviations(display)
+            display = display.replace(r"Difference [95\% CI]", r"Difference (95\% CI)")
             display = display.replace(
                 "MPRL denotes MPRL; differences are percentage points.",
-                "MPRL uses independently reset scenarios; differences are percentage points.",
+                "MPRL uses independently reset scenarios; differences are percentage points. "
+                r"Superscripts and subscripts give upper and lower deviations of the 95\% confidence interval.",
             )
         elif name == "repair_audit_table.tex":
             display = display.replace(
@@ -51,8 +85,9 @@ def presentation_tables() -> None:
                 "Changed: source-score versus stable-event-score route changes on the same repaired pool.",
                 "Ten seeds per grid size. Changed: MPRL-score versus stable-event-score route changes on the same MPRL candidate pool.",
             )
-        # Every outcome and timing value in ordinary tables is unchanged.
-        if name != "repair_audit_table.tex":
+        # The sweep converter checks exact reconstruction of every endpoint;
+        # every outcome and timing value in the other ordinary tables is unchanged.
+        if name not in ("repair_audit_table.tex", "revision_sweep_table.tex"):
             assert re.findall(r"\d+(?:\.\d+)?", display) == re.findall(r"\d+(?:\.\d+)?", source.decode())
         assert not any(label in display for label in ("MPRL-R", "MPRL-reset", "Released MPRL"))
         provenance = (
