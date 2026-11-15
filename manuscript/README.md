@@ -1,5 +1,37 @@
 # IEEE manuscript
 
+## Separate SETSM 2027 edition
+
+`paper_setsm27_submission.tex` builds the separate
+`paper_setsm27_submission.pdf` in the supplied Springer SVProc format. It keeps
+the template's single column, 122 × 193 mm text area, and default font sizes on
+an A4 carrier page. The condensed edition is limited to eight pages including
+references and keeps the abstract within 150 words. The IEEE sources and
+`main.pdf` are preserved.
+
+Build this edition alone from `manuscript/`:
+
+```sh
+make paper_setsm27_submission.pdf
+```
+
+Alternatively, use `tectonic paper_setsm27_submission.tex`. The class,
+`aliascnt.sty`, `remreset.sty`, and `spmpsci.bst` are unmodified copies from the
+provided `LaTex+Package.zip`. The separate bibliography copy omits redundant
+URLs where a DOI is retained and uses an article-identifier field for the PLOS
+ONE article. The three `tables/setsm27_*.tex` files present retained values more
+compactly. Figure 1 retains the existing memory figure; Figure 2 uses the same
+frozen navigation series with labels sized for the Springer text width.
+`tables/prepare_setsm27_navigation.py` reproduces only this new presentation
+figure and runs no evaluations. Routine LaTeX builds use its retained PDF.
+
+The edition follows the main paper's prose, with separate Discussion and
+Conclusion sections. It consolidates background, proofs, and repeated result
+descriptions; the existing supplement retains expanded confidence-band formulas, protocols,
+secondary comparators, and additional studies. The shared `authors.tex` supplies
+Lê Hoàng Việt's name, independent researcher affiliation, and contact email in
+the appropriate Springer or IEEE format.
+
 ## Current work: paper refinement only
 
 As of 10 November 2026, experimentation is closed at the user's request. Refine
@@ -59,7 +91,8 @@ are excluded from the repository. Existing local evidence is preserved.
 
 - `main.tex`, `supplement.tex`, `references.bib`, `IEEEtran.cls`: paper, supplement,
   verified bibliography, and the unmodified IEEEtran 1.8b class (license in file).
-- `authors.tex`: the shared author block, currently omitted.
+- `authors.tex`: the shared author block for Lê Hoàng Việt, an independent
+  researcher.
 - `generated/*.tex`: frozen numerical definitions and original tables, preserved
   with their historical labels and provenance.
 - `tables/*.tex`: presentation copies of the frozen tables using the single MPRL

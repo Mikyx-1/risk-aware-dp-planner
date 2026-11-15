@@ -1,0 +1,188 @@
+\documentclass[a4paper]{svproc}
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{color}
+\definecolor{repositorypink}{rgb}{0.9294,0.0078,0.5490} % Reference screenshot: ED028C.
+\usepackage{booktabs}
+\usepackage{placeins}
+\usepackage{flafter}
+\usepackage{url}
+\def\UrlFont{\rmfamily}
+\emergencystretch=1em
+% Let illustrations share pages with text while keeping the template geometry.
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.85}
+\usepackage[hidelinks]{hyperref}
+% Enforce the workspace's eight-page submission budget, including references.
+\AddToHook{shipout/before}{\ifnum\value{page}>8\relax
+  \PackageError{paper_setsm27_submission}{Submission exceeds eight pages}{Shorten this separate SETSM edition before rebuilding.}
+\fi}
+\newcommand{\ind}{\mathbf{1}}
+\newcommand{\E}{\mathbb{E}}
+\input{generated/numbers}
+\input{generated/revision_numbers}
+
+\input{generated/extension_numbers}
+\title{Cutting the Grid Some Slack: Memory-Efficient Exact Planning for Human-Aware Navigation}
+\titlerunning{Memory-Efficient Exact Human-Aware Planning}
+% Shared author details, formatted for the Springer template.
+\input{authors}
+
+\begin{document}
+\mainmatter
+\maketitle
+
+\begin{abstract}
+Multi-path reinforcement learning (MPRL) plans among people by generating candidate routes and ranking them using predicted human motion. We observe that fixed-route grid navigation admits additive empirical collision-event costs, allowing exact dynamic programming (DP) over all deadline-feasible routes. We develop three extensions to make this search practical. Streamed statistics preserve human identity, while deadline-slack indexing reduces storage without changing the optimal cost, earliest arrival, or deterministic route. Under independent reset sampling, an adaptive forecast budget uses joint-scenario confidence intervals and a DP challenger to certify near-optimal model-expected event cost. A deadline bound also makes recent-history cycle elimination an exact no-revisit comparator. In the largest measured case, peak memory falls from 295.3 to 34.5 MiB with identical planning decisions. At a maximum of 16,384 forecasts, adaptation saves 52.8\% of forecasts and 5.6\% of total planning time. Across eight published configurations, ordinary DP achieves 90.6\% collision-free success versus 87.6\% for MPRL.
+\keywords{Navigation; dynamic programming; deadline slack; adaptive sampling}
+\end{abstract}
+
+\section{Introduction}
+We study robots that commit to a complete route before execution among people whose motion is uncertain. A short route may cross a corridor just as a person enters, while a longer route avoids the encounter. Multi-path reinforcement learning (MPRL)~\cite{long2025} learns a static-map Q-table, generates and geometrically filters candidate routes, then ranks them using predicted human occupancy. Even an accurate score cannot recover useful routes excluded from this pool. Counting same-cell encounters and identity-preserving head-on swaps gives additive costs, allowing time-expanded dynamic programming (DP) to search every deadline-feasible route.
+
+We exclude waiting and online replanning. Code is available in the \textcolor{repositorypink}{\href{https://github.com/Mikyx-1/risk-aware-dp-planner}{project repository}}.
+
+Time-dependent collision checking~\cite{hernandez2015} and Safe Interval Path Planning~\cite{phillips2011} account for moving obstacles. Scenario-based planning and risk-density analysis study collision probability~\cite{degroot2025,paiola2024}; we count events. Our certificate combines challenger oracles~\cite{chen2014,cao2019,assuncao2017} with empirical Bernstein and KL bands~\cite{maurer2009,garivier2011}. A deadline bound makes recent-history cycle elimination~\cite{irnich2006} sufficient for exact elementary-path DP~\cite{righini2008}.
+
+\section{Problem and Collision Objective}
+\label{sec:objective}
+On a traversable four-neighbor grid $G=(V,E)$, a feasible route $p=(p_0,\ldots,p_\tau)$ follows $E$ from $s$ to its first arrival at $g$ by deadline $\tau\leq T$, without waiting. The goal is terminal; time-zero contact is excluded. For $M$ forecasts and $K$ stable human identities, let $h_t^{m,k}$ be human $k$'s position. The per-move indicator and empirical event count are
+\begin{align}
+I_t^{m,k}(u,v)&=\ind\{h_t^{m,k}=v\ \lor\ (h_{t-1}^{m,k}=v\land h_t^{m,k}=u)\},\nonumber\\
+\widehat C_M(p)&=M^{-1}\sum_{m,k}\sum_{t=1}^{\tau}I_t^{m,k}(p_{t-1},p_t).\label{eq:count}
+\end{align}
+Same-cell and same-human reverse-swap events are disjoint for cardinal moves.
+Occupancy counts are $A_t(v)=\sum_{m,k}\ind\{h_t^{m,k}=v\}$.
+Reverse-swap counts are
+$B_t(u,v)=\sum_{m,k}\ind\{h_{t-1}^{m,k}=v,h_t^{m,k}=u\}$.
+Exchanging finite sums gives
+\begin{equation}
+c_t(u,v)=A_t(v)+B_t(u,v),\qquad
+\widehat C_M(p)=M^{-1}\sum_t c_t(p_{t-1},p_t).\label{eq:edgecost}
+\end{equation}
+This identity requires no independence assumptions. The reverse-transition counts $B$ preserve human identity, whereas MPRL uses products of occupancy marginals~\cite{long2025}. The execution event count satisfies $\Pr\{N(p)\geq1\}\leq\E[N(p)]$, but minimizing expectation need not minimize collision probability. We therefore evaluate collision-free goal success separately.
+
+\section{Exact Planning with Slack-Bounded Memory}
+\label{sec:memory}
+With $F_0(s)=0$ and all other initial labels infinite, use the acyclic time-expanded recurrence
+\begin{equation}
+F_t(v)=\min_{u:(u,v)\in E,\ u\ne g}\{F_{t-1}(u)+c_t(u,v)\}.\label{eq:dp}
+\end{equation}
+Select the lexicographically smallest $(F_t(g),t)$ and trace predecessors. Remaining ties recursively follow incoming actions up, down, left, right, using strict-improvement updates and integer costs; spatial revisits are allowed. The zero-step route handles $s=g$; infinite goal labels mean infeasibility.
+
+Let $d_s,d_g$ be obstacle-aware distances from two breadth-first searches, $D=d_s(g)$, and $S=T-D\geq0$. Every feasible state satisfies
+\begin{equation}
+d_s(v)\leq t\leq T-d_g(v),\quad t\equiv d_s(v)\pmod2.\label{eq:prune}
+\end{equation}
+For connected cells allocate $r_v=\max\{0,1+\lfloor(T-d_g(v)-d_s(v))/2\rfloor\}$ slots, and zero otherwise. Prefix offsets yield constant-time index $\mathrm{offset}(v)+(t-d_s(v))/2$ without a dense time--grid lookup. The state count satisfies $L=\sum_v r_v\leq |V|(\lfloor S/2\rfloor+1)$.
+Accumulating $A,B$ directly after each joint human step removes the $O(MKT)$ forecast ensemble. Retaining previous/current positions and hidden simulator state preserves random draws, priority, and backtracking continuation, without imposing resets or independence.
+
+\begin{proposition}
+For fixed seeded forecasts, compact streaming DP minimizes~\eqref{eq:count} and preserves the dense reference's integer cost, earliest arrival, and deterministic route. Working storage is independent of $M$ and bounded by $O(V_{\rm grid}+K+L)$, where $V_{\rm grid}$ counts all grid cells.
+\end{proposition}
+\begin{proof}
+Induction with costs~\eqref{eq:edgecost} proves~\eqref{eq:dp}. Pruning preserves feasible complete routes, and identical costs and predecessor order preserve deterministic ties. Histograms and traceback use $O(L)$ storage, per-cell arrays $O(V_{\rm grid})$, and simulator state $O(K)$.\qed
+\end{proof}
+Caller-owned arrays remain allocated in the array-input API, and large slack can enlarge $L$. Grid scans still take $O(TV_{\rm grid})$ time; the supplement details forecasting complexity.
+
+\section{Certified Adaptive Forecast Budgets}
+\label{sec:adaptive}
+Fix the feasible map, initial human states, model, and route set $\mathcal P$ before sampling. Each joint scenario $X_i$ resets positions, backtracking memory, and priority, with independent innovations across scenarios. Dependence among humans and times within a scenario is allowed. Write $R(p)=\E_X[N(p,X)]$, $R^*=\min_{q\in\mathcal P}R(q)$. For each feasible transition $e=(t,u,v)$, let $0\leq Y_i(e)\leq K$ be its total scenario event count. Accumulate $\sum_iY_i(e)$ and $\sum_iY_i(e)^2$, squaring \emph{after} summing over humans to preserve covariance.
+
+At $J$ predetermined sample sizes up to $M_{\max}$, intersect empirical Bernstein and bounded-observation KL bands~\cite{maurer2009,garivier2011}. A union bound over both tails, all feasible transitions, and checks gives endpoints satisfying
+\begin{equation}
+\Pr\{\forall n,e:\ell_n(e)\leq\E[Y_i(e)]\leq u_n(e)\}\geq1-\delta.\label{eq:bands}
+\end{equation}
+At check $n$, DP selects the empirical optimum $p_n$. Set $w_n(e)=u_n(e)$ on $p_n$ and $w_n(e)=\ell_n(e)$ elsewhere. A challenger DP~\cite{chen2014,assuncao2017} gives
+\begin{equation}
+\Gamma_n=\sum_{e\in p_n}u_n(e)-\min_{q\in\mathcal P}\sum_{e\in q}w_n(e).\label{eq:certificate}
+\end{equation}
+\begin{proposition}
+Under~\eqref{eq:bands}, $R(p_n)-R^*\leq\Gamma_n$ at every scheduled check. Certifying only when $\Gamma_n\leq\epsilon$ gives $\Pr\{\text{certified and }R(p_n)-R^*>\epsilon\}\leq\delta$.
+\end{proposition}
+\begin{proof}
+Simultaneous coverage gives, for every $q$,
+\begin{align*}
+R(p_n)-R(q)&\leq\sum_{e\in p_n\setminus q}u_n(e)-\sum_{e\in q\setminus p_n}\ell_n(e)\\
+&=\sum_{e\in p_n}u_n(e)-\sum_{e\in q}w_n(e)\leq\Gamma_n.
+\end{align*}
+Take a population-optimal $q$. Simultaneous coverage permits data-dependent route selection and stopping without a union bound over routes.\qed
+\end{proof}
+At the cap, return the full-budget empirical optimum and its certification status. The certificate bounds model-expected event cost; it does not cover collision probability, model mismatch, or the original carryover benchmark. Adaptive and fixed-budget comparisons use reset sampling, identical caps, exactly matching seeded prefixes, and common held-out futures.
+
+\section{Deadline-Exact Revisit Ablation}
+\label{sec:revisits}
+We measure the value of spatial revisits by comparing DP with an exact elementary (no-revisit) solver under identical forecasts and costs.
+\begin{proposition}
+Every closed segment in a completed walk of length $\tau\leq T=D+S$ has length at most $S$, or $b=2\lfloor S/2\rfloor$ on the cardinal grid. Checking extensions against the last $b$ vertices, including the current cell, exactly enforces no revisits among deadline-feasible routes.
+\end{proposition}
+\begin{proof}
+Deleting the closed segment between visits $i,j$ leaves a spatial start--goal walk: $D\leq\tau-(j-i)$, hence $j-i\leq S$. Bipartiteness makes this length even. Deletion establishes the length bound without preserving time-dependent risk.\qed
+\end{proof}
+Labels retain time, the current cell, and up to $b$ recent vertices. Equal keys share feasible completions, so keeping the best cost and deterministic tie is exact. Memory remains exponential in slack. We evaluate strict forecast-cost improvements and held-out success separately; tied revisiting selections show no strict benefit.
+
+
+% Retained tables and the existing supplement provide the detailed results.
+\section{Results}
+\label{sec:timing}
+We compare DP with MPRL~\cite{long2025} in 800 paired trials across eight published configurations. MPRL prohibits spatial revisits; the supplement documents its implementation corrections. Paired methods share forecasts and execution worlds, with routes fixed before execution.
+
+The benchmark carries human backtracking memory and priority order between forecasts and into execution. The coverage and adaptive studies reset forecasts and executions independently. Failures remain in success denominators, and exposure ends at arrival. Streaming is measured separately; full protocols and independent exact-solver checks appear in the supplement.
+
+\subsection{Exact Memory Representation}
+\label{sec:scaling}
+All six matched cases preserve every planning decision. Peak process memory falls from 295.3 to 34.5 MiB in the largest case (Fig.~\ref{fig:memory}). The benchmark retains shared arrays; this study uses standalone streaming.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.75\linewidth]{figures/memory_comparison.pdf}
+\caption{Peak process memory with identical seeded forecasts, 1000 scenarios, and slack 2. Each backend has one measurement per case in a fresh process. RSS includes the interpreter and imports; no uncertainty estimates}
+\label{fig:memory}
+\end{figure}
+
+\subsection{Published Benchmark}
+DP matches MPRL in the single-human configurations, trails slightly at intermediate counts, and leads at $K=8,10$ (Fig.~\ref{fig:navigation}). At ten humans, collision-free success reaches 84\% versus 62\%. Across the benchmark, the gain is $3.00\pm1.75$ percentage points (exploratory paired 95\% interval), while allocated planning cost falls 7.26-fold (Table~\ref{tab:aggregate}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/setsm27_crowded_navigation.pdf}
+\caption{Collision-free success and event counts on the $40\times40$ multi-human series. Each point uses 100 paired trials with common forecasts and executions; lines are descriptive}
+\label{fig:navigation}
+\end{figure}
+
+\input{tables/setsm27_benchmark_summary}
+
+\subsection{Coverage and Prediction Sensitivity}
+\label{sec:coverage}
+The reset study supports searching beyond the candidate pool. Full DP improves the filtered pool's forecast optimum in 869 of 960 records (90.5\%). Rescoring the same candidates changes success by only $-0.04^{+0.31}_{-0.30}$ percentage points (exploratory paired 95\% interval). Pool-count isolates rescoring; Raw-pool-count also removes geometric filtering (Table~\ref{tab:coverage}). This study uses a smaller candidate budget for the same MPRL implementation.
+
+\input{tables/setsm27_coverage_ablation}
+
+Doubling the stochastic motion weight at execution reduces DP's success gain from $13.09^{+2.24}_{-2.11}$ to $2.29^{+1.54}_{-1.35}$ percentage points. The exploratory paired 95\% scene-cluster intervals are conditional on the tested families and unadjusted for multiple comparisons.
+
+\subsection{Adaptive Forecast Budget}
+At the 16,384-forecast cap, adaptive sampling saves 52.8\% of forecasts and 5.6\% of total planning time (Table~\ref{tab:adaptive}). At smaller budgets, moment accumulation and certificate checks can outweigh generation savings.
+
+\input{tables/setsm27_adaptive_summary}
+
+Held-out success is slightly lower under adaptive sampling, establishing neither improved success nor statistical equivalence.
+
+\subsection{Value of Spatial Revisits}
+Spatial revisits strictly improve forecast cost in 43 of 320 primary conditions. Mean held-out success improves by only 0.0946 percentage points; some forecast improvements worsen execution outcomes, and low slack can favor forbidding revisits. Both restrictions share forecasts and held-out worlds, with forecast and evaluation batches separately initialized and seeded but retaining within-batch carryover.
+
+\FloatBarrier
+\section{Discussion}
+Although our method provides memory-efficient exact planning, its navigation performance remains sensitive to the quality of human-motion forecasts. Because the robot commits to a route before execution, discrepancies between predicted and actual motion can reduce the advantage of exact optimization. This dependence is visible in the motion-mismatch results, highlighting the importance of reliable predictions when applying the planner beyond the tested settings.
+
+\section{Conclusion}
+In this work, we developed a memory-efficient exact planner for fixed-route human-aware grid navigation. Streamed identity-preserving collision statistics and deadline-slack indexing reduce storage while preserving the optimal cost, earliest arrival, and deterministic route. Adaptive forecast certification and a deadline-exact no-revisit comparator support efficient sampling and controlled analysis of temporal flexibility.
+
+The experiments show substantial memory savings with identical planning decisions. Across the published benchmark, ordinary DP achieves higher collision-free success than MPRL at lower allocated planning cost. Adaptive sampling reduces forecast generation and total time at the largest tested budget, while controlled comparisons identify conditions in which spatial revisits improve the forecast objective.
+
+\bibliographystyle{spmpsci}
+\bibliography{paper_setsm27_references}
+\end{document}

@@ -16,6 +16,12 @@ SUPPLEMENT_INPUTS = tables/main_table.tex tables/aggregate_table.tex \
 	generated/revision_exact_table.tex \
 	generated/revision_scaling_table.tex generated/extension_memory_table.tex \
 	figures/density_results_mprl.pdf figures/revision_maps_mprl.pdf
+SETSM_INPUTS = authors.tex paper_setsm27_references.bib svproc.cls \
+	aliascnt.sty remreset.sty spmpsci.bst \
+	generated/numbers.tex generated/revision_numbers.tex generated/extension_numbers.tex \
+	tables/setsm27_benchmark_summary.tex tables/setsm27_coverage_ablation.tex \
+	tables/setsm27_adaptive_summary.tex figures/memory_comparison.pdf \
+	figures/setsm27_crowded_navigation.pdf
 
 all: main.pdf
 
@@ -24,6 +30,9 @@ main.pdf: main.tex $(COMMON_INPUTS) $(MAIN_INPUTS)
 
 supplement.pdf: supplement.tex $(COMMON_INPUTS) $(SUPPLEMENT_INPUTS)
 	$(LATEXMK) $(LATEXMK_FLAGS) supplement.tex
+
+paper_setsm27_submission.pdf: paper_setsm27_submission.tex $(SETSM_INPUTS)
+	$(LATEXMK) $(LATEXMK_FLAGS) paper_setsm27_submission.tex
 
 # Optional: requires the locally retained experiment data and pinned sources.
 figures: regenerate
