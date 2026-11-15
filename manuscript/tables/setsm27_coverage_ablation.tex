@@ -1,0 +1,19 @@
+% SETSM presentation of the retained tables/coverage_ablation.tex values.
+\begin{table}[htbp]
+\caption{Candidate coverage beyond changing the score}
+\label{tab:coverage}
+\centering\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Route selection & Forecast events $\downarrow$ & Success (\%) $\uparrow$\\
+\midrule
+MPRL & 1.1571 & 45.85\\
+Pool-count & 1.1516 & 45.81\\
+Raw-pool-count & 1.1242 & 46.22\\
+Full DP & \textbf{0.7027} & \textbf{58.95}\\
+\bottomrule
+\end{tabular}
+\par\smallskip\noindent
+960 reset records from 240 scene clusters, with 16 paired matched-motion futures
+per record; all routes complete. Forecast events are selected-route empirical means.
+\end{table}

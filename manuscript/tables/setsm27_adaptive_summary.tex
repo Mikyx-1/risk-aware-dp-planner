@@ -1,0 +1,19 @@
+% SETSM presentation of the retained tables/adaptive_summary.tex values.
+\begin{table}[htbp]
+\caption{Adaptive sampling: forecasts saved and total time change}
+\label{tab:adaptive}
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+Forecast cap & Saved (\%) $\uparrow$ & Time change $\downarrow$ & Early & Certified $\uparrow$\\
+\midrule
+256 & 0.0 & $+125.2\%$ & 0/48 & 3/48\\
+2,000 & 16.5 & $+71.0\%$ & 12/48 & 18/48\\
+16,384 & 52.8 & $-5.6\%$ & 32/48 & 38/48\\
+\bottomrule
+\end{tabular}
+\par\smallskip\noindent
+48 paired reset records per cap. Time includes forecasting, moments, and
+certificate checks; negative is faster. Early counts stopping below the cap.
+\end{table}

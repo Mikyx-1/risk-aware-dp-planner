@@ -1,2 +1,14 @@
-% Author block intentionally omitted at the author's request.
-\author{}
+% Shared author details supplied by the author, preserving Vietnamese name order.
+% Compose the Vietnamese accents explicitly for the template's T1 text fonts.
+\newcommand{\PaperAuthorName}{L\^e Ho\`ang Vi\d{\^e}t}
+\hypersetup{pdfauthor={Lê Hoàng Việt}}
+\ifdefined\IEEEauthorblockN
+  \author{\IEEEauthorblockN{\PaperAuthorName}
+    \IEEEauthorblockA{Independent researcher\\
+      \href{mailto:lehoangviet2k@gmail.com}{\texttt{lehoangviet2k@gmail.com}}}}
+\else
+  \author{\PaperAuthorName}
+  \authorrunning{\PaperAuthorName}
+  \institute{Independent researcher\\
+    \href{mailto:lehoangviet2k@gmail.com}{\email{lehoangviet2k@gmail.com}}}
+\fi

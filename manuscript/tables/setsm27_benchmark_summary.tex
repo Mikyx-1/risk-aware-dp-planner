@@ -1,0 +1,18 @@
+% SETSM presentation of the retained tables/benchmark_summary.tex values.
+% Secondary recovered references remain in the existing supplement.
+\begin{table}[htbp]
+\caption{Paired benchmark outcomes and allocated planning costs}
+\label{tab:aggregate}
+\centering\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Method & Success (\%) $\uparrow$ & Events/trial $\downarrow$ & Plan (ms) $\downarrow$\\
+\midrule
+DP & \textbf{90.6} & \textbf{0.110} & \textbf{48.9}\\
+MPRL & 87.6 & 0.178 & 354.7\\
+\bottomrule
+\end{tabular}
+\par\smallskip\noindent
+800 paired trials; both methods complete every route. Costs include forecasting
+and setup, plus MPRL learning and candidate generation/filtering.
+\end{table}

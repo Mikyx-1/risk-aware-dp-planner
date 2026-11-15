@@ -1,2 +1,6 @@
 # Preserve the unmodified vendor class, including its original line endings.
 manuscript/IEEEtran.cls -text -whitespace
+manuscript/svproc.cls -text -whitespace
+manuscript/aliascnt.sty -text -whitespace
+manuscript/remreset.sty -text -whitespace
+manuscript/spmpsci.bst -text -whitespace
